@@ -1,0 +1,203 @@
+{
+    "nav": {
+        "home": "Accueil",
+        "explore": "Explorer",
+        "nearby": "À proximité",
+        "plan": "Planifier un voyage",
+        "chat": "Demander à MUSE",
+        "bookings": "Mes réservations",
+        "tickets": "Mes billets",
+        "profile": "Profil",
+        "settings": "Paramètres",
+        "signIn": "Connexion",
+        "signOut": "Déconnexion"
+    },
+    "hero": {
+        "tagline": "Découverte de musées et voyages culturels",
+        "heading": "Découvrez des endroits qui méritent d'être mémorisés.",
+        "subtitle": "Votre concierge muséal intelligent — explorez, planifiez et vivez la culture.",
+        "cta": {
+            "nearby": "Musées près de moi",
+            "plan": "Je planifie un voyage",
+            "chat": "Dites à MUSE ce que vous cherchez"
+        }
+    },
+    "explore": {
+        "title": "Découvrez quelque chose de nouveau",
+        "subtitle": "De vrais musées, de vraies expériences.",
+        "searchPlaceholder": "Rechercher des musées, villes, catégories...",
+        "noResults": "Aucun musée trouvé",
+        "noResultsHint": "Essayez une autre recherche ou explorez les musées à proximité.",
+        "viewAll": "Voir tous les musées",
+        "loadMore": "Charger plus"
+    },
+    "nearby": {
+        "title": "Musées près de vous",
+        "requesting": "Demande de localisation...",
+        "finding": "Recherche de musées autour de vous...",
+        "permissionDenied": "Autorisation de localisation refusée",
+        "permissionHint": "Veuillez activer l'accès à la localisation dans les paramètres de votre navigateur.",
+        "noMuseums": "Aucun musée trouvé à proximité",
+        "noMuseumsHint": "Essayez d'élargir le rayon de recherche.",
+        "distance": "À {{km}} km",
+        "open": "Ouvert maintenant",
+        "closed": "Fermé"
+    },
+    "museum": {
+        "about": "À propos",
+        "highlights": "Points forts",
+        "hours": "Horaires d'ouverture",
+        "location": "Localisation",
+        "accessibility": "Accessibilité",
+        "nearby": "À proximité",
+        "planVisit": "Planifier une visite",
+        "explore": "Explorer le musée",
+        "tickets": "Réserver des billets",
+        "website": "Site officiel",
+        "rating": "Note",
+        "distance": "Distance",
+        "categories": "Catégories",
+        "notFound": "Musée introuvable",
+        "loadError": "Impossible de charger les détails du musée"
+    },
+    "plan": {
+        "title": "Planifiez votre voyage",
+        "subtitle": "Parlez à MUSE de votre voyage et nous créerons un itinéraire culturel personnalisé.",
+        "step1": {
+            "title": "Où allez-vous?",
+            "placeholder": "ex. Mumbai, Delhi, Kolkata..."
+        },
+        "step2": {
+            "title": "Quand partez-vous?",
+            "startLabel": "Arrivée",
+            "endLabel": "Départ"
+        },
+        "step3": {
+            "title": "Qu'est-ce que vous aimez?",
+            "subtitle": "Choisissez vos intérêts"
+        },
+        "step4": {
+            "title": "Avec qui voyagez-vous?",
+            "solo": "Seul(e)",
+            "couple": "En couple",
+            "family": "En famille",
+            "friends": "Entre amis",
+            "group": "En groupe"
+        },
+        "step5": {
+            "title": "MUSE crée votre voyage...",
+            "subtitle": "Personnalisation de votre itinéraire culturel"
+        },
+        "next": "Continuer",
+        "back": "Retour",
+        "generate": "Créer mon itinéraire",
+        "generating": "Création de l'itinéraire..."
+    },
+    "itinerary": {
+        "title": "Votre itinéraire",
+        "day": "Jour {{number}}",
+        "replace": "Remplacer",
+        "move": "Déplacer",
+        "remove": "Supprimer",
+        "viewMuseum": "Voir le musée",
+        "viewRoute": "Voir l'itinéraire",
+        "download": "Télécharger",
+        "share": "Partager"
+    },
+    "chat": {
+        "title": "Concierge IA MUSE",
+        "subtitle": "Quel type d'expérience recherchez-vous?",
+        "placeholder": "Dites à MUSE ce que vous cherchez...",
+        "send": "Envoyer",
+        "thinking": "MUSE réfléchit...",
+        "exploring": "MUSE explore...",
+        "findingMuseums": "MUSE recherche des musées...",
+        "checkingDetails": "MUSE vérifie les informations...",
+        "planningRoute": "MUSE planifie votre itinéraire...",
+        "creatingItinerary": "MUSE crée votre itinéraire...",
+        "suggestions": {
+            "history": "Histoire",
+            "art": "Art",
+            "architecture": "Architecture",
+            "family": "En famille",
+            "science": "Sciences",
+            "culture": "Culture"
+        },
+        "noHistory": "Commencer une nouvelle conversation",
+        "newChat": "Nouvelle conversation"
+    },
+    "booking": {
+        "title": "Réserver des billets",
+        "visitDate": "Date de visite",
+        "visitTime": "Heure de visite",
+        "visitors": "Nombre de visiteurs",
+        "adult": "Adulte",
+        "child": "Enfant",
+        "total": "Total",
+        "confirm": "Confirmer la réservation",
+        "success": "Réservation confirmée",
+        "failed": "Échec de la réservation",
+        "unavailable": "La réservation de billets n'est pas disponible pour ce musée.",
+        "reference": "Référence de réservation",
+        "cancel": "Annuler la réservation",
+        "viewTicket": "Voir le billet"
+    },
+    "ticket": {
+        "title": "Votre billet",
+        "number": "Billet #{{number}}",
+        "valid": "Valide",
+        "used": "Utilisé",
+        "cancelled": "Annulé",
+        "showAtEntrance": "Présentez ceci à l'entrée"
+    },
+    "auth": {
+        "signIn": "Connexion",
+        "signUp": "Créer un compte",
+        "signOut": "Déconnexion",
+        "email": "E-mail",
+        "password": "Mot de passe",
+        "fullName": "Nom complet",
+        "continueAsGuest": "Continuer en tant qu'invité",
+        "alreadyHaveAccount": "Vous avez déjà un compte?",
+        "dontHaveAccount": "Vous n'avez pas de compte?",
+        "forgotPassword": "Mot de passe oublié?"
+    },
+    "settings": {
+        "title": "Paramètres",
+        "language": "Langue",
+        "location": "Localisation",
+        "privacy": "Confidentialité",
+        "notifications": "Notifications",
+        "accessibility": "Accessibilité",
+        "reduceMotion": "Réduire les animations"
+    },
+    "common": {
+        "loading": "Chargement...",
+        "error": "Une erreur s'est produite",
+        "retry": "Réessayer",
+        "back": "Retour",
+        "close": "Fermer",
+        "save": "Enregistrer",
+        "cancel": "Annuler",
+        "viewAll": "Voir tout",
+        "learnMore": "En savoir plus",
+        "openInMaps": "Ouvrir dans Maps",
+        "share": "Partager",
+        "copyLink": "Copier le lien",
+        "noData": "Aucune donnée disponible"
+    },
+    "interests": {
+        "history": "Histoire",
+        "art": "Art",
+        "science": "Sciences",
+        "architecture": "Architecture",
+        "culture": "Culture",
+        "archaeology": "Archéologie",
+        "naturalHistory": "Histoire naturelle",
+        "modernArt": "Art moderne",
+        "photography": "Photographie",
+        "technology": "Technologie",
+        "childrenEducation": "Enfants & Éducation",
+        "heritage": "Patrimoine"
+    }
+}

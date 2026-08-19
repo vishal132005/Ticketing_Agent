@@ -1,0 +1,203 @@
+{
+    "nav": {
+        "home": "Home",
+        "explore": "Explore",
+        "nearby": "Nearby",
+        "plan": "Plan a Trip",
+        "chat": "Ask MUSE",
+        "bookings": "My Bookings",
+        "tickets": "My Tickets",
+        "profile": "Profile",
+        "settings": "Settings",
+        "signIn": "Sign In",
+        "signOut": "Sign Out"
+    },
+    "hero": {
+        "tagline": "Museum Discovery & Cultural Travel",
+        "heading": "Discover places worth remembering.",
+        "subtitle": "Your intelligent museum concierge — explore, plan and experience culture.",
+        "cta": {
+            "nearby": "Museums Near Me",
+            "plan": "I'm Planning a Trip",
+            "chat": "Tell MUSE What You're Looking For"
+        }
+    },
+    "explore": {
+        "title": "Discover Something New",
+        "subtitle": "Real museums, real experiences.",
+        "searchPlaceholder": "Search museums, cities, categories...",
+        "noResults": "No museums found",
+        "noResultsHint": "Try a different search or explore nearby museums.",
+        "viewAll": "View All Museums",
+        "loadMore": "Load More"
+    },
+    "nearby": {
+        "title": "Museums Near You",
+        "requesting": "Requesting location...",
+        "finding": "Finding museums around you...",
+        "permissionDenied": "Location permission denied",
+        "permissionHint": "Please enable location access in your browser settings.",
+        "noMuseums": "No museums found nearby",
+        "noMuseumsHint": "Try expanding the search radius.",
+        "distance": "{{km}} km away",
+        "open": "Open Now",
+        "closed": "Closed"
+    },
+    "museum": {
+        "about": "About",
+        "highlights": "Highlights",
+        "hours": "Opening Hours",
+        "location": "Location",
+        "accessibility": "Accessibility",
+        "nearby": "Nearby",
+        "planVisit": "Plan My Visit",
+        "explore": "Explore Museum",
+        "tickets": "Book Tickets",
+        "website": "Official Website",
+        "rating": "Rating",
+        "distance": "Distance",
+        "categories": "Categories",
+        "notFound": "Museum not found",
+        "loadError": "Failed to load museum details"
+    },
+    "plan": {
+        "title": "Plan Your Journey",
+        "subtitle": "Tell MUSE about your trip and we'll create a personalized cultural itinerary.",
+        "step1": {
+            "title": "Where are you going?",
+            "placeholder": "e.g. Mumbai, Delhi, Kolkata..."
+        },
+        "step2": {
+            "title": "When are you going?",
+            "startLabel": "Arrival",
+            "endLabel": "Departure"
+        },
+        "step3": {
+            "title": "What do you love?",
+            "subtitle": "Choose your interests"
+        },
+        "step4": {
+            "title": "Who are you travelling with?",
+            "solo": "Solo",
+            "couple": "Couple",
+            "family": "Family",
+            "friends": "Friends",
+            "group": "Group"
+        },
+        "step5": {
+            "title": "MUSE is creating your journey...",
+            "subtitle": "Personalizing your cultural itinerary"
+        },
+        "next": "Continue",
+        "back": "Back",
+        "generate": "Create My Itinerary",
+        "generating": "Creating itinerary..."
+    },
+    "itinerary": {
+        "title": "Your Itinerary",
+        "day": "Day {{number}}",
+        "replace": "Replace",
+        "move": "Move",
+        "remove": "Remove",
+        "viewMuseum": "View Museum",
+        "viewRoute": "View Route",
+        "download": "Download",
+        "share": "Share"
+    },
+    "chat": {
+        "title": "MUSE AI Concierge",
+        "subtitle": "What kind of experience are you looking for?",
+        "placeholder": "Tell MUSE what you're looking for...",
+        "send": "Send",
+        "thinking": "MUSE is thinking...",
+        "exploring": "MUSE is exploring...",
+        "findingMuseums": "MUSE is finding museums...",
+        "checkingDetails": "MUSE is checking museum information...",
+        "planningRoute": "MUSE is planning your route...",
+        "creatingItinerary": "MUSE is creating your itinerary...",
+        "suggestions": {
+            "history": "History",
+            "art": "Art",
+            "architecture": "Architecture",
+            "family": "Family-Friendly",
+            "science": "Science",
+            "culture": "Culture"
+        },
+        "noHistory": "Start a new conversation",
+        "newChat": "New Chat"
+    },
+    "booking": {
+        "title": "Book Tickets",
+        "visitDate": "Visit Date",
+        "visitTime": "Visit Time",
+        "visitors": "Number of Visitors",
+        "adult": "Adult",
+        "child": "Child",
+        "total": "Total",
+        "confirm": "Confirm Booking",
+        "success": "Booking Confirmed",
+        "failed": "Booking Failed",
+        "unavailable": "Ticket booking integration is not available for this museum.",
+        "reference": "Booking Reference",
+        "cancel": "Cancel Booking",
+        "viewTicket": "View Ticket"
+    },
+    "ticket": {
+        "title": "Your Ticket",
+        "number": "Ticket #{{number}}",
+        "valid": "Valid",
+        "used": "Used",
+        "cancelled": "Cancelled",
+        "showAtEntrance": "Show this at the entrance"
+    },
+    "auth": {
+        "signIn": "Sign In",
+        "signUp": "Create Account",
+        "signOut": "Sign Out",
+        "email": "Email",
+        "password": "Password",
+        "fullName": "Full Name",
+        "continueAsGuest": "Continue as Guest",
+        "alreadyHaveAccount": "Already have an account?",
+        "dontHaveAccount": "Don't have an account?",
+        "forgotPassword": "Forgot password?"
+    },
+    "settings": {
+        "title": "Settings",
+        "language": "Language",
+        "location": "Location",
+        "privacy": "Privacy",
+        "notifications": "Notifications",
+        "accessibility": "Accessibility",
+        "reduceMotion": "Reduce Motion"
+    },
+    "common": {
+        "loading": "Loading...",
+        "error": "Something went wrong",
+        "retry": "Try Again",
+        "back": "Back",
+        "close": "Close",
+        "save": "Save",
+        "cancel": "Cancel",
+        "viewAll": "View All",
+        "learnMore": "Learn More",
+        "openInMaps": "Open in Maps",
+        "share": "Share",
+        "copyLink": "Copy Link",
+        "noData": "No data available"
+    },
+    "interests": {
+        "history": "History",
+        "art": "Art",
+        "science": "Science",
+        "architecture": "Architecture",
+        "culture": "Culture",
+        "archaeology": "Archaeology",
+        "naturalHistory": "Natural History",
+        "modernArt": "Modern Art",
+        "photography": "Photography",
+        "technology": "Technology",
+        "childrenEducation": "Children & Education",
+        "heritage": "Heritage"
+    }
+}

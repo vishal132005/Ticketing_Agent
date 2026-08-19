@@ -1,0 +1,276 @@
+// ─── Museum Types ──────────────────────────────────────
+export type MuseumSource = 'google_places' | 'supabase' | 'combined'
+
+export interface OpeningHours {
+    isOpen?: boolean
+    periods?: Array<{
+        open: { day: number; time: string }
+        close?: { day: number; time: string }
+    }>
+    weekdayText?: string[]
+}
+
+export interface TicketInfo {
+    adult?: number
+    child?: number
+    senior?: number
+    currency?: string
+    freeEntry?: boolean
+    bookingRequired?: boolean
+    bookingUrl?: string
+}
+
+export interface MuseumAIProfile {
+    summary?: string
+    bestFor?: string[]
+    historicalSignificance?: string
+    highlights?: string[]
+    recommendedDuration?: number // minutes
+}
+
+export interface MuseumEvent {
+    id: string
+    title: string
+    description?: string
+    startDate: string
+    endDate?: string
+}
+
+export interface Museum {
+    id: string
+    name: string
+    description?: string
+    location: {
+        latitude: number
+        longitude: number
+        address?: string
+        city?: string
+        country?: string
+    }
+    distanceMeters?: number
+    distanceKm?: number
+    rating?: number
+    reviewCount?: number
+    photos: string[]
+    categories: string[]
+    openingHours?: OpeningHours
+    website?: string
+    phone?: string
+    source: MuseumSource
+    aiProfile?: MuseumAIProfile
+    events?: MuseumEvent[]
+    ticketInfo?: TicketInfo
+    googlePlaceId?: string
+}
+
+// ─── Location Types ────────────────────────────────────
+export type LocationContextType = 'current' | 'destination' | 'selected' | 'search'
+
+export interface LocationContext {
+    type: LocationContextType
+    latitude: number
+    longitude: number
+    city?: string
+    country?: string
+    address?: string
+}
+
+// ─── Trip Types ────────────────────────────────────────
+export type TravelGroup = 'solo' | 'couple' | 'family' | 'friends' | 'group'
+
+export interface TripPreferences {
+    destination: string
+    destinationLocation?: LocationContext
+    startDate?: string
+    endDate?: string
+    durationDays?: number
+    interests: string[]
+    travelGroup: TravelGroup
+    budgetLevel?: 'budget' | 'moderate' | 'luxury'
+    accessibility?: boolean
+    language?: string
+}
+
+export interface ItineraryItem {
+    id: string
+    museumId?: string
+    museum?: Museum
+    dayNumber: number
+    startTime: string
+    endTime?: string
+    visitDurationMinutes?: number
+    travelTimeMinutes?: number
+    travelDistanceMeters?: number
+    notes?: string
+    type: 'museum' | 'transit' | 'meal' | 'rest'
+    sortOrder: number
+}
+
+export interface ItineraryDay {
+    dayNumber: number
+    date?: string
+    items: ItineraryItem[]
+}
+
+export interface Itinerary {
+    id: string
+    tripId?: string
+    title: string
+    summary?: string
+    language: string
+    days: ItineraryDay[]
+    createdAt?: string
+}
+
+export interface Trip {
+    id: string
+    userId?: string
+    destination: string
+    startDate?: string
+    endDate?: string
+    durationDays: number
+    travelGroup: TravelGroup
+    interests: string[]
+    preferences?: TripPreferences
+    itinerary?: Itinerary
+    createdAt?: string
+}
+
+// ─── Chat Types ────────────────────────────────────────
+export type MessageRole = 'user' | 'assistant' | 'system'
+
+export type AIThinkingStatus =
+    | 'thinking'
+    | 'searching_museums'
+    | 'checking_details'
+    | 'planning_route'
+    | 'creating_itinerary'
+    | 'done'
+
+export interface ToolCall {
+    id: string
+    name: string
+    status: 'pending' | 'running' | 'done' | 'error'
+    result?: unknown
+}
+
+export interface SuggestedAction {
+    label: string
+    action: string
+    params?: Record<string, string>
+}
+
+export interface Citation {
+    source: string
+    title: string
+    url?: string
+}
+
+export interface AIResponse {
+    message: string
+    language: string
+    intent?: string
+    museums?: Museum[]
+    itinerary?: Itinerary
+    suggestedActions?: SuggestedAction[]
+    citations?: Citation[]
+    toolCalls?: ToolCall[]
+}
+
+export interface ChatMessage {
+    id: string
+    sessionId: string
+    role: MessageRole
+    content: string
+    language: string
+    aiResponse?: AIResponse
+    toolCalls?: ToolCall[]
+    createdAt: string
+}
+
+export interface ChatSession {
+    id: string
+    userId?: string
+    language: string
+    title?: string
+    messages: ChatMessage[]
+    createdAt: string
+    updatedAt?: string
+}
+
+// ─── Booking Types ─────────────────────────────────────
+export type BookingStatus = 'pending' | 'confirmed' | 'cancelled' | 'used'
+
+export interface Booking {
+    id: string
+    userId: string
+    museumId: string
+    museum?: Museum
+    bookingReference: string
+    visitDate: string
+    visitTime?: string
+    visitorCount: number
+    amount?: number
+    currency?: string
+    status: BookingStatus
+    ticket?: Ticket
+    createdAt: string
+}
+
+export interface Ticket {
+    id: string
+    bookingId: string
+    qrToken: string
+    ticketNumber: string
+    status: 'valid' | 'used' | 'cancelled'
+    createdAt: string
+}
+
+// ─── User Types ────────────────────────────────────────
+export type AppLanguage = 'en' | 'hi' | 'mr' | 'fr'
+
+export interface UserPreferences {
+    interests: string[]
+    travelPreferences: Record<string, unknown>
+    accessibilityPreferences?: Record<string, boolean>
+    preferredVisitDuration?: number
+    preferredLanguage: AppLanguage
+}
+
+export interface UserProfile {
+    id: string
+    email: string
+    fullName?: string
+    avatarUrl?: string
+    preferredLanguage: AppLanguage
+    preferences?: UserPreferences
+    createdAt?: string
+}
+
+// ─── API Types ─────────────────────────────────────────
+export interface APIError {
+    code: string
+    message: string
+    details?: unknown
+}
+
+export interface PaginatedResponse<T> {
+    data: T[]
+    total: number
+    page: number
+    limit: number
+    hasMore: boolean
+}
+
+export interface NearbyMuseumsParams {
+    lat: number
+    lng: number
+    radius?: number
+    limit?: number
+}
+
+export interface SearchMuseumsParams {
+    query: string
+    location?: LocationContext
+    limit?: number
+}
