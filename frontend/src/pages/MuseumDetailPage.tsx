@@ -321,13 +321,13 @@ export default function MuseumDetailPage() {
                     <motion.div variants={fadeUp} className="bg-charcoal-950 rounded-2xl p-6 flex items-center justify-between gap-4">
                         <div>
                             <p className="text-ivory font-medium text-sm mb-1">Want to know more?</p>
-                            <p className="text-white/50 text-xs">Ask MUSE about this museum</p>
+                            <p className="text-white/50 text-xs">Explore highlights, exhibits, and book tickets with MUSE</p>
                         </div>
                         <button
-                            onClick={() => navigate('/chat')}
-                            className="btn-gold flex-shrink-0"
+                            onClick={() => navigate(`/chat?museumId=${encodeURIComponent(museum.id)}`)}
+                            className="btn-gold flex-shrink-0 flex items-center gap-1.5"
                         >
-                            Ask MUSE
+                            Explore with MUSE
                             <ArrowRight size={14} />
                         </button>
                     </motion.div>

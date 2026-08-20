@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { LocationProvider } from '@/contexts/LocationContext'
 import Navbar from '@/components/layout/Navbar'
+import AuthModalRoot from '@/components/auth/AuthModalRoot'
 
 // ─── Lazy-loaded pages ─────────────────────────────────
 const HomePage = lazy(() => import('@/pages/HomePage'))
@@ -75,6 +76,8 @@ export default function App() {
                 <LocationProvider>
                     <BrowserRouter>
                         <Navbar />
+                        {/* Auth modal — mounted at root so it's accessible everywhere */}
+                        <AuthModalRoot />
                         <Suspense fallback={<PageFallback />}>
                             <AnimatedRoutes />
                         </Suspense>

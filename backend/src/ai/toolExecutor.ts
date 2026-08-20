@@ -1,10 +1,17 @@
+/**
+ * Tool Executor — executes tools called by Gemini
+ * Each tool maps to a real API call — no fabrication
+ * Provider: Google Places → Overpass OSM | Google Geocoding → Nominatim
+ */
 import { overpassMuseumProvider } from '../providers/overpassMuseumProvider'
 import { geocodeAddress } from '../providers/nominatimGeocodingProvider'
 import { calculateRoute } from '../providers/googleRoutesProvider'
+import { mergeWithEnrichment, type Museum } from '../utils/normalizeMuseum'
 import { getMuseumEnrichment } from '../services/museumEnrichmentService'
 import { createPendingConfirmation, createBookingFromConfirmation } from '../services/bookingService'
 import { generateItinerary } from '../services/itineraryService'
 import { planTripExtras } from './mcpClient'
+import { resolveDatePhrase, formatDisplayDate, type RuntimeDateContext } from '../utils/dateResolver'
 import supabase from '../config/supabase'
 
 export interface ToolContext {
@@ -12,6 +19,8 @@ export interface ToolContext {
     sessionId?: string
     currentLat?: number
     currentLng?: number
+    activeMuseum?: Museum | null
+    runtimeDateContext?: RuntimeDateContext
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -74,20 +83,28 @@ export async function executeTool(toolName: string, args: Record<string, any>, c
                 time,
                 ticketCount = 1,
                 ticketCategory = 'gate',
+                ticketType,
                 adultCount,
                 childCount,
                 studentCount,
                 seniorCount,
             } = args
 
+            const targetMuseumId = museumId || ctx.activeMuseum?.id || ''
+            const targetMuseumName = museumName || ctx.activeMuseum?.name || 'Museum'
+            const effectiveCategory = ticketCategory || ticketType || 'gate'
+
+            const normalizedDate = resolveDatePhrase(date, ctx.runtimeDateContext?.currentDate) || date || ctx.runtimeDateContext?.currentDate || ''
+            const displayDate = formatDisplayDate(normalizedDate)
+
             // 1. Fetch museum pricing from DB enrichment
-            const enrichment = await getMuseumEnrichment(museumId)
+            const enrichment = targetMuseumId ? await getMuseumEnrichment(targetMuseumId) : null
             const isFree = enrichment?.freeEntry ?? false
 
-            const baseAdultPrice = enrichment?.ticketPriceAdult ?? 200
-            const baseChildPrice = enrichment?.ticketPriceChild ?? 50
-            const baseSeniorPrice = enrichment?.ticketPriceSenior ?? 100
-            const baseStudentPrice = Math.round(baseAdultPrice * 0.5) // 50% concession for students
+            const baseAdultPrice = enrichment?.ticketPriceAdult ?? 50
+            const baseChildPrice = enrichment?.ticketPriceChild ?? (isFree ? 0 : Math.round(baseAdultPrice * 0.5))
+            const baseSeniorPrice = enrichment?.ticketPriceSenior ?? (isFree ? 0 : Math.round(baseAdultPrice * 0.75))
+            const baseStudentPrice = Math.round(baseAdultPrice * 0.5)
 
             // Additional category surcharge
             const surchargeMap: Record<string, number> = {
@@ -96,7 +113,7 @@ export async function executeTool(toolName: string, args: Record<string, any>, c
                 tour: 100,
                 workshop: 150,
             }
-            const categoryFee = surchargeMap[ticketCategory] ?? 0
+            const categoryFee = surchargeMap[effectiveCategory] ?? 0
 
             // Determine headcount breakdown
             let aCount = adultCount ?? 0
@@ -131,16 +148,19 @@ export async function executeTool(toolName: string, args: Record<string, any>, c
 
             // Validate slot & capacity
             const visitHour = parseInt(time?.split(':')[0] ?? '10', 10)
-            const isWithinOperatingHours = visitHour >= 9 && visitHour < 18
+            const isWithinOperatingHours = !time || (visitHour >= 9 && visitHour < 18)
 
             return {
                 available: isWithinOperatingHours,
-                museumId,
-                museumName,
-                date,
-                time,
+                museumId: targetMuseumId,
+                museumName: targetMuseumName,
+                date: normalizedDate,
+                displayDate,
+                time: time || '10:00 AM',
                 ticketCount: totalHeadcount,
-                ticketCategory,
+                ticketCategory: effectiveCategory,
+                ticketType: effectiveCategory,
+                pricePerTicket: totalHeadcount > 0 ? Math.round(grandTotal / totalHeadcount) : baseAdultPrice,
                 breakdown: {
                     adults: aCount,
                     children: cCount,
@@ -154,7 +174,7 @@ export async function executeTool(toolName: string, args: Record<string, any>, c
                 note: !isWithinOperatingHours
                     ? 'Selected time is outside standard operating hours (09:00 - 18:00)'
                     : isFree
-                        ? 'Free entry — no ticket charge'
+                        ? 'Free entry — no ticket required'
                         : null,
             }
         }
@@ -167,42 +187,59 @@ export async function executeTool(toolName: string, args: Record<string, any>, c
                 time,
                 ticketCount,
                 ticketCategory = 'gate',
+                ticketType,
                 adultCount = 1,
                 childCount = 0,
                 studentCount = 0,
                 seniorCount = 0,
+                pricePerTicket,
                 totalAmount,
                 priceBreakdownStr,
             } = args
 
+            const targetMuseumId = museumId || ctx.activeMuseum?.id || ''
+            const targetMuseumName = museumName || ctx.activeMuseum?.name || 'Museum'
+            const effectiveCategory = ticketCategory || ticketType || 'gate'
+
+            const normalizedDate = resolveDatePhrase(date, ctx.runtimeDateContext?.currentDate) || date || ctx.runtimeDateContext?.currentDate || ''
+            const displayDate = formatDisplayDate(normalizedDate)
+            const count = ticketCount || (adultCount + childCount + studentCount + seniorCount) || 1
+            const unitPrice = pricePerTicket !== undefined ? pricePerTicket : (totalAmount ? Math.round(totalAmount / count) : 50)
+            const calculatedTotal = totalAmount !== undefined ? totalAmount : unitPrice * count
+
             const pendingId = await createPendingConfirmation({
-                museumId,
-                museumName,
-                date,
-                time,
-                ticketCount,
-                ticketType: ticketCategory,
-                pricePerTicket: ticketCount > 0 ? Math.round(totalAmount / ticketCount) : 0,
-                totalAmount,
+                museumId: targetMuseumId,
+                museumName: targetMuseumName,
+                date: normalizedDate,
+                time: time || '10:00 AM',
+                ticketCount: count,
+                ticketType: effectiveCategory,
+                pricePerTicket: unitPrice,
+                totalAmount: calculatedTotal,
                 userId: ctx.userId,
             })
 
             return {
                 pendingConfirmationId: pendingId,
                 summary: {
-                    museumName,
-                    date,
-                    time,
-                    ticketCount,
-                    ticketCategory,
+                    pendingConfirmationId: pendingId,
+                    museumId: targetMuseumId,
+                    museumName: targetMuseumName,
+                    date: normalizedDate,
+                    displayDate,
+                    time: time || '10:00 AM',
+                    ticketCount: count,
+                    ticketCategory: effectiveCategory,
+                    ticketType: effectiveCategory,
+                    pricePerTicket: unitPrice,
                     breakdown: {
                         adults: adultCount,
                         children: childCount,
                         students: studentCount,
                         seniors: seniorCount,
                     },
-                    totalAmount,
-                    priceBreakdownStr: priceBreakdownStr ?? `${ticketCount} Ticket(s) — Total: ₹${totalAmount}`,
+                    totalAmount: calculatedTotal,
+                    priceBreakdownStr: priceBreakdownStr ?? `${count} Ticket(s) — Total: ₹${calculatedTotal}`,
                     currency: 'INR',
                 },
                 requiresConfirmation: true,
@@ -238,4 +275,3 @@ export async function executeTool(toolName: string, args: Record<string, any>, c
             return { error: `Unknown tool: ${toolName}` }
     }
 }
-

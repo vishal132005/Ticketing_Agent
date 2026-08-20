@@ -136,6 +136,29 @@ export interface Trip {
     createdAt?: string
 }
 
+// ─── Trip Extras (MCP) ─────────────────────────────────
+export interface TripExtraPlace {
+    name: string
+    category: 'restaurant' | 'cafe' | 'parking' | 'attraction'
+    distanceMeters: number
+    walkingMinutes: number
+    rating?: number
+    address?: string
+    openingHours?: string
+}
+
+export interface TripExtraWeather {
+    date: string
+    temperature: number
+    summary: string
+    precipitationProbability: number
+}
+
+export interface TripExtras {
+    nearbyPlaces: TripExtraPlace[]
+    weather?: TripExtraWeather
+}
+
 // ─── Chat Types ────────────────────────────────────────
 export type MessageRole = 'user' | 'assistant' | 'system'
 
@@ -166,26 +189,25 @@ export interface Citation {
     url?: string
 }
 
-export interface TripExtraPlace {
-    name: string
-    category: 'restaurant' | 'cafe' | 'parking' | 'attraction'
-    distanceMeters: number
-    walkingMinutes: number
-    rating?: number
-    address?: string
-    openingHours?: string
-}
-
-export interface TripExtraWeather {
-    date: string
-    temperature: number
-    summary: string
-    precipitationProbability: number
-}
-
-export interface TripExtras {
-    nearbyPlaces: TripExtraPlace[]
-    weather?: TripExtraWeather
+export interface BookingSummary {
+    // Pre-confirmation state (shown in BookingConfirmationCard)
+    pendingConfirmationId?: string
+    // Post-confirmation state (persisted booking)
+    bookingId?: string
+    bookingReference?: string
+    /** Durable booking status from the database */
+    status?: BookingStatus
+    // Common fields
+    museumId?: string
+    museumName?: string
+    date?: string
+    displayDate?: string
+    time?: string
+    ticketCount?: number
+    ticketType?: string
+    pricePerTicket?: number
+    totalAmount?: number
+    currency?: string
 }
 
 export interface AIResponse {
@@ -195,6 +217,8 @@ export interface AIResponse {
     museums?: Museum[]
     itinerary?: Itinerary
     tripExtras?: TripExtras
+    booking?: BookingSummary | null
+    activeMuseum?: Museum | null
     suggestedActions?: SuggestedAction[]
     citations?: Citation[]
     toolCalls?: ToolCall[]
@@ -216,28 +240,42 @@ export interface ChatSession {
     userId?: string
     language: string
     title?: string
+    /** OSM museum ID (e.g. "osm:way:12345") — used to restore museum context */
+    activeMuseumId?: string | null
     messages: ChatMessage[]
     createdAt: string
-    updatedAt?: string
+    updatedAt?: string | null
 }
 
 // ─── Booking Types ─────────────────────────────────────
-export type BookingStatus = 'pending' | 'confirmed' | 'cancelled' | 'used'
+export type BookingStatus =
+    | 'pending_confirmation'
+    | 'pending_payment'
+    | 'confirmed'
+    | 'used'
+    | 'cancelled'
+    | 'refunded'
 
 export interface Booking {
     id: string
     userId: string
     museumId: string
+    museumName?: string
     museum?: Museum
     bookingReference: string
     visitDate: string
     visitTime?: string
     visitorCount: number
+    ticketType?: string
     amount?: number
     currency?: string
     status: BookingStatus
+    paymentId?: string
     ticket?: Ticket
+    tickets?: Ticket[]
+    qrDataUrl?: string | null
     createdAt: string
+    updatedAt?: string
 }
 
 export interface Ticket {

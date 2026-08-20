@@ -1,8 +1,8 @@
-import React, { useRef, useEffect } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import React, { useRef, useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Menu, X, Globe, MapPin, ChevronDown, User } from 'lucide-react'
+import { Menu, X, Globe, ChevronDown, LogOut, Ticket, BookOpen, User } from 'lucide-react'
 import { useGSAP } from '@gsap/react'
 import { gsap, ScrollTrigger } from '@/animations/gsap'
 import { useAuth } from '@/contexts/AuthContext'
@@ -24,17 +24,49 @@ const NAV_LINKS = [
     { to: '/admin', key: 'Admin' },
 ]
 
+// ─── User Avatar ───────────────────────────────────────
+function UserAvatar({ avatarUrl, name, size = 32 }: { avatarUrl?: string; name?: string; size?: number }) {
+    const initials = name
+        ? name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)
+        : '?'
+
+    if (avatarUrl) {
+        return (
+            <img
+                src={avatarUrl}
+                alt={name ?? 'Profile'}
+                width={size}
+                height={size}
+                className="rounded-full object-cover flex-shrink-0"
+                style={{ width: size, height: size }}
+                onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+            />
+        )
+    }
+
+    return (
+        <div
+            className="rounded-full bg-charcoal text-ivory flex items-center justify-center flex-shrink-0 text-[11px] font-semibold"
+            style={{ width: size, height: size }}
+            aria-hidden="true"
+        >
+            {initials}
+        </div>
+    )
+}
+
 export default function Navbar() {
     const { t, i18n } = useTranslation()
     const location = useLocation()
-    const navigate = useNavigate()
-    const { user, signOut } = useAuth()
+    const { user, profile, signOut, openAuthModal } = useAuth()
 
     const navRef = useRef<HTMLElement>(null)
-    const [mobileOpen, setMobileOpen] = React.useState(false)
-    const [langOpen, setLangOpen] = React.useState(false)
-    const [isScrolled, setIsScrolled] = React.useState(false)
+    const [mobileOpen, setMobileOpen] = useState(false)
+    const [langOpen, setLangOpen] = useState(false)
+    const [userMenuOpen, setUserMenuOpen] = useState(false)
+    const [isScrolled, setIsScrolled] = useState(false)
 
+    const userMenuRef = useRef<HTMLDivElement>(null)
     const isHeroPage = location.pathname === '/'
 
     // Scroll-based navbar opacity
@@ -50,10 +82,35 @@ export default function Navbar() {
         return () => ctx.revert()
     }, [])
 
+    // Close user menu when clicking outside
+    useEffect(() => {
+        if (!userMenuOpen) return
+        const handleClick = (e: MouseEvent) => {
+            if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+                setUserMenuOpen(false)
+            }
+        }
+        document.addEventListener('mousedown', handleClick)
+        return () => document.removeEventListener('mousedown', handleClick)
+    }, [userMenuOpen])
+
+    // Close menus on route change
+    useEffect(() => {
+        setMobileOpen(false)
+        setUserMenuOpen(false)
+        setLangOpen(false)
+    }, [location.pathname])
+
     const changeLanguage = (lang: AppLanguage) => {
         i18n.changeLanguage(lang)
         localStorage.setItem('muse_language', lang)
         setLangOpen(false)
+    }
+
+    const handleSignOut = async () => {
+        setUserMenuOpen(false)
+        setMobileOpen(false)
+        await signOut()
     }
 
     const currentLang = LANGUAGES.find(l => l.code === i18n.language) || LANGUAGES[0]
@@ -67,6 +124,8 @@ export default function Navbar() {
 
     const textClasses = isScrolled || !isHeroPage ? 'text-charcoal' : 'text-white'
     const logoClasses = isScrolled || !isHeroPage ? 'text-charcoal' : 'text-white'
+
+    const displayName = profile?.fullName?.split(' ')[0] || user?.email?.split('@')[0] || 'Account'
 
     return (
         <>
@@ -110,6 +169,7 @@ export default function Navbar() {
                     ${textClasses} hover:bg-charcoal/8`}
                                     aria-label="Select language"
                                     aria-expanded={langOpen}
+                                    aria-haspopup="listbox"
                                 >
                                     <Globe size={15} />
                                     <span className="font-medium">{currentLang.native}</span>
@@ -123,12 +183,16 @@ export default function Navbar() {
                                             animate={{ opacity: 1, y: 0, scale: 1 }}
                                             exit={{ opacity: 0, y: 4, scale: 0.97 }}
                                             transition={{ duration: 0.2 }}
+                                            role="listbox"
+                                            aria-label="Select language"
                                             className="absolute right-0 top-full mt-2 w-44 bg-white rounded-xl border border-museum-border shadow-modal py-1 z-60"
                                         >
                                             {LANGUAGES.map(lang => (
                                                 <button
                                                     key={lang.code}
                                                     onClick={() => changeLanguage(lang.code)}
+                                                    role="option"
+                                                    aria-selected={i18n.language === lang.code}
                                                     className={`w-full text-left px-4 py-2.5 text-sm transition-colors
                             ${i18n.language === lang.code
                                                             ? 'text-gold font-medium bg-ivory'
@@ -144,33 +208,104 @@ export default function Navbar() {
                                 </AnimatePresence>
                             </div>
 
-                            {/* Auth */}
+                            {/* Auth — User menu or Sign In */}
                             {user ? (
-                                <div className="relative group">
-                                    <button className={`flex items-center gap-2 px-3 py-2 rounded-full text-sm ${textClasses} hover:bg-charcoal/8`}>
-                                        <User size={16} />
+                                <div className="relative" ref={userMenuRef}>
+                                    <button
+                                        onClick={() => setUserMenuOpen(v => !v)}
+                                        className={`flex items-center gap-2 px-2 py-1.5 rounded-full transition-all hover:bg-charcoal/8 ${textClasses}`}
+                                        aria-label="Account menu"
+                                        aria-expanded={userMenuOpen}
+                                        aria-haspopup="menu"
+                                    >
+                                        <UserAvatar
+                                            avatarUrl={profile?.avatarUrl}
+                                            name={profile?.fullName || displayName}
+                                            size={28}
+                                        />
+                                        <span className="text-sm font-medium max-w-[80px] truncate">{displayName}</span>
+                                        <ChevronDown
+                                            size={13}
+                                            className={`transition-transform flex-shrink-0 ${userMenuOpen ? 'rotate-180' : ''}`}
+                                        />
                                     </button>
-                                    <div className="absolute right-0 top-full mt-2 w-44 bg-white rounded-xl border border-museum-border shadow-modal py-1 z-60 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto">
-                                        <Link to="/profile" className="block px-4 py-2.5 text-sm text-charcoal hover:bg-museum-bg">{t('nav.profile')}</Link>
-                                        <Link to="/bookings" className="block px-4 py-2.5 text-sm text-charcoal hover:bg-museum-bg">{t('nav.bookings')}</Link>
-                                        <Link to="/tickets" className="block px-4 py-2.5 text-sm text-charcoal hover:bg-museum-bg">{t('nav.tickets')}</Link>
-                                        <hr className="my-1 border-museum-border" />
-                                        <button onClick={signOut} className="w-full text-left px-4 py-2.5 text-sm text-charcoal hover:bg-museum-bg">
-                                            {t('nav.signOut')}
-                                        </button>
-                                    </div>
+
+                                    <AnimatePresence>
+                                        {userMenuOpen && (
+                                            <motion.div
+                                                initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                                exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                                                transition={{ duration: 0.2 }}
+                                                role="menu"
+                                                className="absolute right-0 top-full mt-2 w-52 bg-white rounded-xl border border-museum-border shadow-modal py-1.5 z-60"
+                                            >
+                                                {/* Profile header */}
+                                                <div className="px-4 py-3 border-b border-museum-border">
+                                                    <p className="text-sm font-medium text-charcoal truncate">
+                                                        {profile?.fullName || displayName}
+                                                    </p>
+                                                    <p className="text-[11px] text-stone truncate mt-0.5">
+                                                        {user.email}
+                                                    </p>
+                                                </div>
+
+                                                <div className="py-1">
+                                                    <Link
+                                                        to="/profile"
+                                                        role="menuitem"
+                                                        onClick={() => setUserMenuOpen(false)}
+                                                        className="flex items-center gap-3 px-4 py-2.5 text-sm text-charcoal hover:bg-museum-bg transition-colors"
+                                                    >
+                                                        <User size={14} className="text-stone flex-shrink-0" />
+                                                        Profile
+                                                    </Link>
+                                                    <Link
+                                                        to="/bookings"
+                                                        role="menuitem"
+                                                        onClick={() => setUserMenuOpen(false)}
+                                                        className="flex items-center gap-3 px-4 py-2.5 text-sm text-charcoal hover:bg-museum-bg transition-colors"
+                                                    >
+                                                        <BookOpen size={14} className="text-stone flex-shrink-0" />
+                                                        My Bookings
+                                                    </Link>
+                                                    <Link
+                                                        to="/tickets"
+                                                        role="menuitem"
+                                                        onClick={() => setUserMenuOpen(false)}
+                                                        className="flex items-center gap-3 px-4 py-2.5 text-sm text-charcoal hover:bg-museum-bg transition-colors"
+                                                    >
+                                                        <Ticket size={14} className="text-stone flex-shrink-0" />
+                                                        My Tickets
+                                                    </Link>
+                                                </div>
+
+                                                <div className="border-t border-museum-border pt-1">
+                                                    <button
+                                                        role="menuitem"
+                                                        onClick={handleSignOut}
+                                                        className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-charcoal hover:bg-red-50 hover:text-red-700 transition-colors"
+                                                    >
+                                                        <LogOut size={14} className="flex-shrink-0" />
+                                                        Sign Out
+                                                    </button>
+                                                </div>
+                                            </motion.div>
+                                        )}
+                                    </AnimatePresence>
                                 </div>
                             ) : (
-                                <Link
-                                    to="/auth"
+                                <button
+                                    type="button"
+                                    onClick={() => openAuthModal()}
                                     className={`px-4 py-2 text-sm font-medium rounded-full border transition-all
                     ${isScrolled || !isHeroPage
                                             ? 'border-charcoal text-charcoal hover:bg-charcoal hover:text-white'
                                             : 'border-white/60 text-white hover:bg-white/10'
                                         }`}
                                 >
-                                    {t('nav.signIn')}
-                                </Link>
+                                    {t('nav.signIn', 'Sign In')}
+                                </button>
                             )}
                         </div>
 
@@ -187,7 +322,7 @@ export default function Navbar() {
                 </div>
             </nav>
 
-            {/* Mobile overlay */}
+            {/* Mobile drawer */}
             <AnimatePresence>
                 {mobileOpen && (
                     <>
@@ -212,7 +347,24 @@ export default function Navbar() {
                                 </button>
                             </div>
 
-                            <nav className="flex-1 p-6 space-y-1">
+                            {/* User info in mobile menu */}
+                            {user && (
+                                <div className="px-6 py-4 border-b border-museum-border bg-ivory flex items-center gap-3">
+                                    <UserAvatar
+                                        avatarUrl={profile?.avatarUrl}
+                                        name={profile?.fullName || displayName}
+                                        size={36}
+                                    />
+                                    <div className="min-w-0">
+                                        <p className="text-sm font-medium text-charcoal truncate">
+                                            {profile?.fullName || displayName}
+                                        </p>
+                                        <p className="text-[11px] text-stone truncate">{user.email}</p>
+                                    </div>
+                                </div>
+                            )}
+
+                            <nav className="flex-1 p-6 space-y-1 overflow-y-auto">
                                 {NAV_LINKS.map((link, i) => (
                                     <motion.div key={link.to} variants={staggerItem} initial="hidden" animate="visible" custom={i}>
                                         <Link
@@ -225,6 +377,20 @@ export default function Navbar() {
                                         </Link>
                                     </motion.div>
                                 ))}
+
+                                {user && (
+                                    <>
+                                        <div className="pt-3 border-t border-museum-border mt-3">
+                                            <p className="text-[10px] font-semibold text-stone uppercase tracking-widest px-4 mb-2">Account</p>
+                                            <Link to="/bookings" onClick={() => setMobileOpen(false)} className="flex items-center gap-3 px-4 py-2.5 text-sm text-charcoal-600 hover:bg-ivory rounded-xl">
+                                                <BookOpen size={14} /> My Bookings
+                                            </Link>
+                                            <Link to="/tickets" onClick={() => setMobileOpen(false)} className="flex items-center gap-3 px-4 py-2.5 text-sm text-charcoal-600 hover:bg-ivory rounded-xl">
+                                                <Ticket size={14} /> My Tickets
+                                            </Link>
+                                        </div>
+                                    </>
+                                )}
                             </nav>
 
                             <div className="p-6 border-t border-museum-border space-y-3">
@@ -249,13 +415,21 @@ export default function Navbar() {
                                 </div>
 
                                 {user ? (
-                                    <button onClick={() => { signOut(); setMobileOpen(false) }} className="btn-secondary w-full justify-center">
-                                        {t('nav.signOut')}
+                                    <button
+                                        onClick={handleSignOut}
+                                        className="btn-secondary w-full justify-center flex items-center gap-2"
+                                    >
+                                        <LogOut size={14} />
+                                        {t('nav.signOut', 'Sign Out')}
                                     </button>
                                 ) : (
-                                    <Link to="/auth" onClick={() => setMobileOpen(false)} className="btn-primary w-full justify-center">
-                                        {t('nav.signIn')}
-                                    </Link>
+                                    <button
+                                        type="button"
+                                        onClick={() => { setMobileOpen(false); openAuthModal() }}
+                                        className="btn-primary w-full justify-center"
+                                    >
+                                        {t('nav.signIn', 'Sign In')}
+                                    </button>
                                 )}
                             </div>
                         </motion.div>

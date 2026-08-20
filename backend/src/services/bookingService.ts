@@ -18,7 +18,6 @@ export interface PendingConfirmation {
 }
 
 // In-memory store for pending confirmations (TTL: 5 minutes)
-// Could use Redis in production
 const pendingConfirmations = new Map<string, PendingConfirmation>()
 
 export async function createPendingConfirmation(data: Omit<PendingConfirmation, 'id' | 'expiresAt'>): Promise<string> {
@@ -43,7 +42,7 @@ export async function createBookingFromConfirmation(pendingId: string, userId: s
         throw new ApiError('BOOKING_EXPIRED', 'Booking confirmation has expired.', 400)
     }
 
-    // Create booking in Supabase
+    // Create booking in Supabase with pending_payment status
     const bookingId = uuidv4()
     const bookingRef = `MUSE-${Date.now().toString(36).toUpperCase()}`
 
@@ -74,14 +73,58 @@ export async function createBookingFromConfirmation(pendingId: string, userId: s
     return {
         bookingId: booking.id,
         bookingReference: bookingRef,
-        status: 'pending_payment',
+        status: 'pending_payment' as const,
+        museumId: pending.museumId,
         museumName: pending.museumName,
+        date: pending.date,
         visitDate: pending.date,
+        time: pending.time,
         visitTime: pending.time,
         ticketCount: pending.ticketCount,
+        ticketType: pending.ticketType,
+        pricePerTicket: pending.pricePerTicket,
         totalAmount: pending.totalAmount,
         currency: 'INR',
         paymentRequired: true,
+    }
+}
+
+export function normalizeBooking(row: any, qrDataUrl?: string | null) {
+    if (!row) return null
+    return {
+        id: row.id,
+        userId: row.user_id,
+        museumId: row.museum_id,
+        museumName: row.museum_name,
+        bookingReference: row.booking_reference,
+        visitDate: row.visit_date,
+        visitTime: row.visit_time,
+        date: row.visit_date,
+        time: row.visit_time,
+        visitorCount: row.visitor_count,
+        ticketCount: row.visitor_count,
+        ticketType: row.ticket_type,
+        amount: Number(row.amount),
+        totalAmount: Number(row.amount),
+        currency: row.currency,
+        status: row.status,
+        paymentId: row.payment_id,
+        tickets: row.tickets ?? [],
+        qrDataUrl: qrDataUrl ?? row.qrDataUrl ?? null,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        // Also keep raw DB snake_case columns
+        user_id: row.user_id,
+        museum_id: row.museum_id,
+        museum_name: row.museum_name,
+        booking_reference: row.booking_reference,
+        visit_date: row.visit_date,
+        visit_time: row.visit_time,
+        visitor_count: row.visitor_count,
+        ticket_type: row.ticket_type,
+        payment_id: row.payment_id,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
     }
 }
 
@@ -165,7 +208,7 @@ export async function getUserBookings(userId: string) {
         .order('created_at', { ascending: false })
 
     if (error) throw new ApiError('FETCH_FAILED', 'Failed to fetch bookings', 500)
-    return data ?? []
+    return (data ?? []).map(row => normalizeBooking(row))
 }
 
 export async function getBookingById(bookingId: string, userId: string) {
@@ -179,21 +222,20 @@ export async function getBookingById(bookingId: string, userId: string) {
     if (error || !data) throw new ApiError('BOOKING_NOT_FOUND', 'Booking not found', 404)
 
     // Attach QR code data URL for any tickets present
+    let qrDataUrl: string | null = null
     if (data.tickets && data.tickets.length > 0) {
         try {
-            const qrDataUrl = await QRCode.toDataURL(JSON.stringify({
+            qrDataUrl = await QRCode.toDataURL(JSON.stringify({
                 ticketNumber: data.tickets[0].ticket_number,
                 qrToken: data.tickets[0].qr_token,
                 bookingRef: data.booking_reference,
                 museumName: data.museum_name,
                 visitDate: data.visit_date,
             }))
-            data.qrDataUrl = qrDataUrl
         } catch {
-            data.qrDataUrl = null
+            qrDataUrl = null
         }
     }
 
-    return data
+    return normalizeBooking(data, qrDataUrl)
 }
-

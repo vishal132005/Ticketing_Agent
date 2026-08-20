@@ -3,8 +3,10 @@ import {
     type FunctionCall,
     type Part,
 } from '@google/generative-ai'
-import { createMuseumAgent, buildGeminiHistory, GEMINI_MODELS } from './geminiClient'
+import { createMuseumAgent, buildGeminiHistory, GEMINI_MODELS, type AgentRuntimeContext } from './geminiClient'
 import { executeTool, ToolContext } from './toolExecutor'
+import type { Museum } from '../utils/normalizeMuseum'
+import type { RuntimeDateContext } from '../utils/dateResolver'
 
 export interface AgentInput {
     message: string
@@ -26,42 +28,53 @@ export interface AgentOutput {
 
 const MAX_TOOL_ROUNDS = 5 // Prevent infinite loops
 
+const MAX_RETRIES = 3
+
 export async function runMuseAgent(input: AgentInput): Promise<AgentOutput> {
-    // Try each model in the fallback list
     let lastError: Error | null = null
-    for (let modelIdx = 0; modelIdx < GEMINI_MODELS.length; modelIdx++) {
+
+    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
         try {
-            return await runWithModel(input, modelIdx)
+            return await runWithModel(input, 0)
         } catch (err) {
             const e = err as Error & { status?: number }
             const msg = e.message ?? ''
-            // Retry on model-level 503 or 404 (deprecated model)
-            const isRetryable = msg.includes('503') || msg.includes('503 Service Unavailable') ||
-                msg.includes('404') || msg.includes('no longer available') || msg.includes('not found')
-            if (isRetryable && modelIdx < GEMINI_MODELS.length - 1) {
-                console.warn(`[MUSE Agent] Model ${GEMINI_MODELS[modelIdx]} unavailable, trying fallback...`)
+            const isRateLimit = msg.includes('429') || msg.includes('Too Many Requests') || msg.includes('Quota exceeded')
+            const isTransient = msg.includes('503') || msg.includes('503 Service Unavailable')
+
+            if ((isRateLimit || isTransient) && attempt < MAX_RETRIES - 1) {
+                const waitMs = (attempt + 1) * 2000
+                console.warn(`[MUSE Agent] Gemini rate limit/transient error on attempt ${attempt + 1}, retrying in ${waitMs}ms...`)
+                await new Promise(resolve => setTimeout(resolve, waitMs))
                 lastError = e
                 continue
             }
-            throw err
+            lastError = e
+            break
         }
     }
-    // All models failed — return graceful degradation
-    console.error('[MUSE Agent] All models failed:', lastError?.message)
+
+    // Return graceful degradation
+    console.error('[MUSE Agent] Request failed after retries:', lastError?.message)
     return {
-        message: "I'm experiencing some technical difficulties right now. Please try again in a moment.",
+        message: "I'm experiencing a brief rate limit. Please try your request again in a moment.",
         language: input.language,
     }
 }
 
 async function runWithModel(input: AgentInput, modelIdx: number): Promise<AgentOutput> {
-    const model = createMuseumAgent(modelIdx)
+    const runtimeCtx: AgentRuntimeContext = {
+        currentDate: input.context.runtimeDateContext?.currentDate,
+        currentDateTime: input.context.runtimeDateContext?.currentDateTime,
+        currentTime: input.context.runtimeDateContext?.currentTime,
+        timezone: input.context.runtimeDateContext?.timezone,
+        locale: input.context.runtimeDateContext?.locale,
+        activeMuseum: input.context.activeMuseum,
+    }
+    const model = createMuseumAgent(modelIdx, runtimeCtx)
     const history: Content[] = buildGeminiHistory(input.history)
 
-    const chat = model.startChat({ history })
-
     let userMessage = input.message
-    // Append language hint if non-English so Gemini knows what to respond in
     if (input.language !== 'en') {
         const langNames: Record<string, string> = {
             hi: 'Hindi',
@@ -71,26 +84,38 @@ async function runWithModel(input: AgentInput, modelIdx: number): Promise<AgentO
         userMessage += ` [Respond in ${langNames[input.language] ?? input.language}]`
     }
 
-    let response = await chat.sendMessage(userMessage)
-    const toolCallLog: Array<{ name: string; status: string; result?: unknown }> = []
+    // Build the contents array
+    const contents: Content[] = [
+        ...history,
+        { role: 'user', parts: [{ text: userMessage }] },
+    ]
 
-    // ─── Tool calling loop ─────────────────────────────
+    const toolCallLog: Array<{ name: string; status: string; result?: unknown }> = []
     let rounds = 0
+    let lastResponseText = ''
+
     while (rounds < MAX_TOOL_ROUNDS) {
+        rounds++
+        const response = await model.generateContent({ contents })
         const candidate = response.response.candidates?.[0]
         if (!candidate) break
 
-        // Find function calls in the response
-        const functionCalls = candidate.content.parts
+        const parts = candidate.content.parts
+        // Append model response to conversation history
+        contents.push({ role: 'model', parts })
+
+        // Find function calls
+        const functionCalls = parts
             .filter((p: Part): p is Part & { functionCall: FunctionCall } => 'functionCall' in p && !!(p as Part & { functionCall?: FunctionCall }).functionCall)
             .map((p: Part & { functionCall: FunctionCall }) => p.functionCall)
 
-        if (functionCalls.length === 0) break
+        if (functionCalls.length === 0) {
+            lastResponseText = response.response.text()
+            break
+        }
 
-        rounds++
-
-        // Execute all tool calls in parallel
-        const toolResults = await Promise.all(
+        // Execute all tool calls
+        const toolResultParts: Part[] = await Promise.all(
             functionCalls.map(async (fc) => {
                 try {
                     const result = await executeTool(fc.name, fc.args as Record<string, unknown>, input.context)
@@ -100,7 +125,7 @@ async function runWithModel(input: AgentInput, modelIdx: number): Promise<AgentO
                             name: fc.name,
                             response: { result },
                         },
-                    }
+                    } as Part
                 } catch (err) {
                     const errorMsg = err instanceof Error ? err.message : 'Tool execution failed'
                     console.error(`[MUSE Tool Error] ${fc.name}:`, err)
@@ -110,17 +135,14 @@ async function runWithModel(input: AgentInput, modelIdx: number): Promise<AgentO
                             name: fc.name,
                             response: { error: errorMsg },
                         },
-                    }
+                    } as Part
                 }
             })
         )
 
-        // Send tool results back to Gemini
-        response = await chat.sendMessage(toolResults)
+        // Gemini 3.6 expects function responses in 'user' role
+        contents.push({ role: 'user', parts: toolResultParts })
     }
-
-    // ─── Extract final text response ───────────────────
-    const finalText = response.response.text()
 
     // ─── Extract structured data from tool results ─────
     const museums = extractMuseumsFromTools(toolCallLog)
@@ -129,7 +151,7 @@ async function runWithModel(input: AgentInput, modelIdx: number): Promise<AgentO
     const tripExtras = extractTripExtrasFromTools(toolCallLog)
 
     return {
-        message: finalText,
+        message: lastResponseText,
         language: input.language,
         museums: museums.length > 0 ? museums : undefined,
         itinerary: itinerary ?? undefined,
@@ -156,8 +178,16 @@ function extractItineraryFromTools(toolCalls: Array<{ name: string; result?: unk
 }
 
 function extractBookingFromTools(toolCalls: Array<{ name: string; result?: unknown }>) {
-    const call = toolCalls.find(c => c.name === 'create_booking' || c.name === 'confirm_booking_details')
-    return call?.result ?? null
+    const createCall = toolCalls.find(c => c.name === 'create_booking')
+    if (createCall?.result) {
+        return createCall.result
+    }
+    const confirmCall = toolCalls.find(c => c.name === 'confirm_booking_details')
+    if (confirmCall?.result) {
+        const res = confirmCall.result as { summary?: unknown; pendingConfirmationId?: string }
+        return res.summary || res
+    }
+    return null
 }
 
 function extractTripExtrasFromTools(toolCalls: Array<{ name: string; result?: unknown }>) {

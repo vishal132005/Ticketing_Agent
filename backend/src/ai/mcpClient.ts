@@ -1,4 +1,6 @@
+// @ts-ignore
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+// @ts-ignore
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import path from 'path'
 

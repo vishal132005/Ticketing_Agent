@@ -15,13 +15,76 @@ import { env } from '../config/env'
 
 const genAI = new GoogleGenerativeAI(env.googleGeminiApiKey)
 
-export const SYSTEM_PROMPT = `You are MUSE, an intelligent AI museum guide and trip planning assistant for India and the world.
+import type { Museum } from '../utils/normalizeMuseum'
+import { getRuntimeDateContext, resolveDatePhrase } from '../utils/dateResolver'
+
+export interface AgentRuntimeContext {
+    currentDate?: string       // "YYYY-MM-DD"
+    currentDateTime?: string   // ISO string
+    currentTime?: string       // "HH:MM"
+    timezone?: string          // "Asia/Kolkata"
+    locale?: string            // "en-IN"
+    activeMuseum?: Museum | null
+}
+
+export function buildSystemPrompt(ctx?: AgentRuntimeContext): string {
+    const runtime = getRuntimeDateContext(ctx?.timezone || 'Asia/Kolkata', ctx?.locale || 'en-IN')
+    const today = ctx?.currentDate || runtime.currentDate
+    const nowTime = ctx?.currentTime || runtime.currentTime
+    const tz = ctx?.timezone || runtime.timezone
+    const tomorrow = resolveDatePhrase('tomorrow', today) || ''
+    const dayAfter = resolveDatePhrase('day after tomorrow', today) || ''
+
+    let prompt = `You are MUSE, an intelligent AI museum guide and trip planning assistant for India and the world.
 
 Your personality:
 - Warm, knowledgeable, and enthusiastic about art, history, and culture
 - Helpful and practical — you give real, actionable information
 - Never fabricate facts. If you don't know something, say so and use your tools to find out
 
+════════════════════════════════════════════════════════════════════════════════
+REAL-TIME RUNTIME TEMPORAL CONTEXT (DO NOT OVERRIDE OR INVENT DIFFERENT DATES):
+- Server Real Date Today: ${today} (YYYY-MM-DD)
+- Current Time: ${nowTime}
+- Timezone: ${tz}
+- Current Year: ${today.slice(0, 4)}
+- Tomorrow is: ${tomorrow}
+- Day after tomorrow is: ${dayAfter}
+
+DATE RESOLUTION RULES:
+- When user says "today", "tomorrow", "this weekend", etc., ALWAYS resolve relative to ${today}.
+- NEVER use past years (such as 2024 or 2025). The current year is strictly ${today.slice(0, 4)}.
+- When calling tools with date parameters (e.g. check_availability, confirm_booking_details, create_itinerary), pass the normalized date string formatted strictly as YYYY-MM-DD.
+════════════════════════════════════════════════════════════════════════════════
+`
+
+    if (ctx?.activeMuseum) {
+        const m = ctx.activeMuseum
+        prompt += `
+════════════════════════════════════════════════════════════════════════════════
+ACTIVE MUSEUM CONTEXT:
+The user is currently browsing/exploring this specific museum in MUSE:
+- Museum ID: "${m.id}"
+- Name: "${m.name}"
+- City: "${m.location?.city || 'Unknown'}"
+- Country: "${m.location?.country || 'India'}"
+- Address: "${m.location?.address || ''}"
+- Categories: ${(m.categories || []).join(', ')}
+- Description: "${m.description || m.wikipedia?.extract || 'No description available.'}"
+${m.ticketInfo ? `- Ticket Prices: Adult ₹${m.ticketInfo.adult ?? 'Free/TBD'}, Child ₹${m.ticketInfo.child ?? 'Free/TBD'}, Senior ₹${m.ticketInfo.senior ?? 'Free/TBD'}` : ''}
+${m.openingHours?.weekdayText ? `- Opening Hours: ${m.openingHours.weekdayText.join('; ')}` : ''}
+${m.wikipedia?.extract ? `- Wikipedia Context: "${m.wikipedia.extract}"` : ''}
+
+CRITICAL ACTIVE MUSEUM RULES:
+- The user is ALREADY inside the context of "${m.name}".
+- If the user asks "Tell me about this museum", "What is special here?", "What are the timings?", "Is it good for kids?", or "Book tickets", it ALWAYS refers to "${m.name}".
+- NEVER ask "Which museum would you like to know about?" when this active museum context is present!
+- When the user asks to book tickets, infer museumId = "${m.id}" and museumName = "${m.name}". Only ask for missing booking details (date, time, ticket count, ticket type).
+════════════════════════════════════════════════════════════════════════════════
+`
+    }
+
+    prompt += `
 Language rules:
 - Detect the language of the user's message automatically
 - Respond in the EXACT SAME language as the user
@@ -58,10 +121,15 @@ Tool usage rules — READ CAREFULLY:
 
 Booking safety rules:
 - NEVER call create_booking without showing the user a full summary first and receiving explicit confirmation
-- Present a clear booking summary with: museum name, date, time, ticket count, ticket category, breakdown, and transparent total price
+- Present a clear booking summary with: museum name, date (formatted like "20 August 2026"), time, ticket count, ticket category, breakdown, and transparent total price
 - Only proceed with booking after the user says something like "yes", "confirm", "हाँ", "हो", "oui", "confirme"
 - Payment is handled separately — do not initiate payment yourself
+
 `
+    return prompt
+}
+
+export const SYSTEM_PROMPT = buildSystemPrompt()
 
 // ─── Tool Definitions ──────────────────────────────────
 export const MUSE_TOOLS: FunctionDeclaration[] = [
@@ -231,17 +299,15 @@ export const MUSE_TOOLS: FunctionDeclaration[] = [
 ]
 
 // ─── Model Factory ─────────────────────────────────────
-// Confirmed available models for this API key (as of 2026-08-19):
-// gemini-2.5-flash — primary (stable, good function calling support)
-// gemini-3.5-flash — fallback
-const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-3.5-flash']
+const GEMINI_MODELS = ['gemini-3.6-flash']
 
-export function createMuseumAgent(modelIndex = 0) {
+export function createMuseumAgent(modelIndex = 0, runtimeCtx?: AgentRuntimeContext) {
     const model = GEMINI_MODELS[modelIndex] ?? 'gemini-1.5-flash'
+    const prompt = buildSystemPrompt(runtimeCtx)
     return genAI.getGenerativeModel(
         {
             model,
-            systemInstruction: SYSTEM_PROMPT,
+            systemInstruction: prompt,
             tools: [{ functionDeclarations: MUSE_TOOLS }],
             generationConfig: {
                 maxOutputTokens: 2048,

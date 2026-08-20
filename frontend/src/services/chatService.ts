@@ -5,6 +5,7 @@ export interface SendMessageParams {
     message: string
     language: string
     sessionId?: string
+    activeMuseumId?: string
     location?: LocationContext
     tripContext?: Record<string, unknown>
 }

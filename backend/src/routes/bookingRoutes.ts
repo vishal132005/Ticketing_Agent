@@ -1,11 +1,12 @@
 import { Router } from 'express'
 import { getBookings, getBooking, payBooking } from '../controllers/bookingController'
+import { requireAuth } from '../middleware/auth'
 
 const router = Router()
 
-router.get('/', getBookings)
-router.get('/:id', getBooking)
-router.post('/:id/pay', payBooking)
+// All booking routes require a verified Supabase session
+router.get('/', requireAuth, getBookings)
+router.get('/:id', requireAuth, getBooking)
+router.post('/:id/pay', requireAuth, payBooking)
 
 export default router
-
