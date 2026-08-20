@@ -20,6 +20,7 @@ export interface AgentOutput {
     museums?: unknown[]
     itinerary?: unknown
     booking?: unknown
+    tripExtras?: unknown
     toolCalls?: Array<{ name: string; status: string; result?: unknown }>
 }
 
@@ -125,6 +126,7 @@ async function runWithModel(input: AgentInput, modelIdx: number): Promise<AgentO
     const museums = extractMuseumsFromTools(toolCallLog)
     const itinerary = extractItineraryFromTools(toolCallLog)
     const booking = extractBookingFromTools(toolCallLog)
+    const tripExtras = extractTripExtrasFromTools(toolCallLog)
 
     return {
         message: finalText,
@@ -132,6 +134,7 @@ async function runWithModel(input: AgentInput, modelIdx: number): Promise<AgentO
         museums: museums.length > 0 ? museums : undefined,
         itinerary: itinerary ?? undefined,
         booking: booking ?? undefined,
+        tripExtras: tripExtras ?? undefined,
         toolCalls: toolCallLog,
     }
 }
@@ -156,3 +159,9 @@ function extractBookingFromTools(toolCalls: Array<{ name: string; result?: unkno
     const call = toolCalls.find(c => c.name === 'create_booking' || c.name === 'confirm_booking_details')
     return call?.result ?? null
 }
+
+function extractTripExtrasFromTools(toolCalls: Array<{ name: string; result?: unknown }>) {
+    const call = toolCalls.find(c => c.name === 'get_trip_extras')
+    return call?.result ?? null
+}
+

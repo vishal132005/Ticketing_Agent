@@ -82,6 +82,8 @@ function MuseAvatar() {
     )
 }
 
+import { TripExtrasCard } from '@/components/chat/TripExtras'
+
 function MessageBubble({ msg }: { msg: ChatMessage }) {
     const isUser = msg.role === 'user'
     const aiResponse: AIResponse | undefined = msg.aiResponse
@@ -107,6 +109,11 @@ function MessageBubble({ msg }: { msg: ChatMessage }) {
                         <ToolCallProgress toolCalls={aiResponse.toolCalls} />
                     )}
                 </div>
+
+                {/* Trip Extras (Weather & Nearby Cafes/Restaurants) */}
+                {aiResponse?.tripExtras && (
+                    <TripExtrasCard extras={aiResponse.tripExtras} />
+                )}
 
                 {/* Museum cards */}
                 {aiResponse?.museums && aiResponse.museums.length > 0 && (

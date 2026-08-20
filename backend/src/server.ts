@@ -1,10 +1,16 @@
 import { env } from './config/env'
 import app from './app'
+import { initMcpClient, closeMcpClient } from './ai/mcpClient'
 
-const server = app.listen(env.port, () => {
+const server = app.listen(env.port, async () => {
     console.log(`[MUSE] Backend running on http://localhost:${env.port}`)
     console.log(`[MUSE] Environment: ${env.nodeEnv}`)
     console.log(`[MUSE] CORS origin: ${env.frontendUrl}`)
+
+    // Initialize MCP Client session asynchronously
+    await initMcpClient().catch((err) => {
+        console.warn('[MUSE] MCP Client init failed during startup:', err)
+    })
 })
 
 server.on('error', (err: NodeJS.ErrnoException) => {
@@ -16,11 +22,16 @@ server.on('error', (err: NodeJS.ErrnoException) => {
     process.exit(1)
 })
 
-process.on('SIGTERM', () => {
-    console.log('[MUSE] SIGTERM received — shutting down gracefully')
+const gracefulShutdown = async () => {
+    console.log('[MUSE] Graceful shutdown initiated...')
+    await closeMcpClient().catch(() => {})
     server.close(() => process.exit(0))
-})
+}
+
+process.on('SIGTERM', gracefulShutdown)
+process.on('SIGINT', gracefulShutdown)
 
 process.on('unhandledRejection', (reason) => {
     console.error('[MUSE] Unhandled rejection:', reason)
 })
+

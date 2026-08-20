@@ -114,6 +114,7 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
             intent: agentOutput.intent,
             museums: agentOutput.museums ?? [],
             itinerary: agentOutput.itinerary ?? null,
+            tripExtras: agentOutput.tripExtras ?? null,
             suggestedActions: buildSuggestedActions(agentOutput),
             toolCalls: (agentOutput.toolCalls ?? []).map(tc => ({
                 id: tc.name,

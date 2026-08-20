@@ -166,12 +166,35 @@ export interface Citation {
     url?: string
 }
 
+export interface TripExtraPlace {
+    name: string
+    category: 'restaurant' | 'cafe' | 'parking' | 'attraction'
+    distanceMeters: number
+    walkingMinutes: number
+    rating?: number
+    address?: string
+    openingHours?: string
+}
+
+export interface TripExtraWeather {
+    date: string
+    temperature: number
+    summary: string
+    precipitationProbability: number
+}
+
+export interface TripExtras {
+    nearbyPlaces: TripExtraPlace[]
+    weather?: TripExtraWeather
+}
+
 export interface AIResponse {
     message: string
     language: string
     intent?: string
     museums?: Museum[]
     itinerary?: Itinerary
+    tripExtras?: TripExtras
     suggestedActions?: SuggestedAction[]
     citations?: Citation[]
     toolCalls?: ToolCall[]

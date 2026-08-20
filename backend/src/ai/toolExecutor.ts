@@ -1,15 +1,10 @@
-/**
- * Tool Executor — executes tools called by Gemini
- * Each tool maps to a real API call — no fabrication
- * Provider: Google Places → Overpass OSM | Google Geocoding → Nominatim
- */
 import { overpassMuseumProvider } from '../providers/overpassMuseumProvider'
 import { geocodeAddress } from '../providers/nominatimGeocodingProvider'
 import { calculateRoute } from '../providers/googleRoutesProvider'
-import { mergeWithEnrichment } from '../utils/normalizeMuseum'
 import { getMuseumEnrichment } from '../services/museumEnrichmentService'
 import { createPendingConfirmation, createBookingFromConfirmation } from '../services/bookingService'
 import { generateItinerary } from '../services/itineraryService'
+import { planTripExtras } from './mcpClient'
 import supabase from '../config/supabase'
 
 export interface ToolContext {
@@ -72,50 +67,126 @@ export async function executeTool(toolName: string, args: Record<string, any>, c
         }
 
         case 'check_availability': {
-            const { museumId, museumName, date, time, ticketCount, ticketType = 'adult' } = args
-            // Check enrichment for pricing
-            const enrichment = await getMuseumEnrichment(museumId)
-            const priceMap: Record<string, number | undefined> = {
-                adult: enrichment?.ticketPriceAdult,
-                child: enrichment?.ticketPriceChild,
-                senior: enrichment?.ticketPriceSenior,
-            }
-            const price = priceMap[ticketType] ?? enrichment?.ticketPriceAdult ?? 0
-            const isFree = enrichment?.freeEntry ?? false
-
-            return {
-                available: true, // Real availability would come from museum booking system
+            const {
                 museumId,
                 museumName,
                 date,
                 time,
-                ticketCount,
-                ticketType,
-                pricePerTicket: isFree ? 0 : price,
-                totalAmount: isFree ? 0 : price * ticketCount,
+                ticketCount = 1,
+                ticketCategory = 'gate',
+                adultCount,
+                childCount,
+                studentCount,
+                seniorCount,
+            } = args
+
+            // 1. Fetch museum pricing from DB enrichment
+            const enrichment = await getMuseumEnrichment(museumId)
+            const isFree = enrichment?.freeEntry ?? false
+
+            const baseAdultPrice = enrichment?.ticketPriceAdult ?? 200
+            const baseChildPrice = enrichment?.ticketPriceChild ?? 50
+            const baseSeniorPrice = enrichment?.ticketPriceSenior ?? 100
+            const baseStudentPrice = Math.round(baseAdultPrice * 0.5) // 50% concession for students
+
+            // Additional category surcharge
+            const surchargeMap: Record<string, number> = {
+                gate: 0,
+                exhibition: 50,
+                tour: 100,
+                workshop: 150,
+            }
+            const categoryFee = surchargeMap[ticketCategory] ?? 0
+
+            // Determine headcount breakdown
+            let aCount = adultCount ?? 0
+            let cCount = childCount ?? 0
+            let sCount = studentCount ?? 0
+            let snCount = seniorCount ?? 0
+
+            if (!aCount && !cCount && !sCount && !snCount) {
+                // Default to all adults if no breakdown supplied
+                aCount = ticketCount
+            }
+
+            const totalHeadcount = aCount + cCount + sCount + snCount
+
+            // Calculate transparent prices
+            const adultTotal = (baseAdultPrice + categoryFee) * aCount
+            const childTotal = (baseChildPrice + categoryFee) * cCount
+            const studentTotal = (baseStudentPrice + categoryFee) * sCount
+            const seniorTotal = (baseSeniorPrice + categoryFee) * snCount
+
+            const grandTotal = isFree ? 0 : adultTotal + childTotal + studentTotal + seniorTotal
+
+            const breakdownParts: string[] = []
+            if (aCount > 0) breakdownParts.push(`${aCount} Adult(s) @ ₹${baseAdultPrice + categoryFee}`)
+            if (cCount > 0) breakdownParts.push(`${cCount} Child(ren) @ ₹${baseChildPrice + categoryFee}`)
+            if (sCount > 0) breakdownParts.push(`${sCount} Student(s) @ ₹${baseStudentPrice + categoryFee}`)
+            if (snCount > 0) breakdownParts.push(`${snCount} Senior(s) @ ₹${baseSeniorPrice + categoryFee}`)
+
+            const priceBreakdownStr = isFree
+                ? 'Free Entry'
+                : `${breakdownParts.join(', ')} — Total: ₹${grandTotal}`
+
+            // Validate slot & capacity
+            const visitHour = parseInt(time?.split(':')[0] ?? '10', 10)
+            const isWithinOperatingHours = visitHour >= 9 && visitHour < 18
+
+            return {
+                available: isWithinOperatingHours,
+                museumId,
+                museumName,
+                date,
+                time,
+                ticketCount: totalHeadcount,
+                ticketCategory,
+                breakdown: {
+                    adults: aCount,
+                    children: cCount,
+                    students: sCount,
+                    seniors: snCount,
+                },
+                totalAmount: grandTotal,
+                priceBreakdownStr,
                 currency: 'INR',
                 isFree,
-                note: isFree
-                    ? 'Free entry — no ticket required'
-                    : price === 0
-                        ? 'Ticket prices not available — check museum website'
+                note: !isWithinOperatingHours
+                    ? 'Selected time is outside standard operating hours (09:00 - 18:00)'
+                    : isFree
+                        ? 'Free entry — no ticket charge'
                         : null,
             }
         }
 
         case 'confirm_booking_details': {
-            const { museumId, museumName, date, time, ticketCount, ticketType, pricePerTicket, totalAmount } = args
+            const {
+                museumId,
+                museumName,
+                date,
+                time,
+                ticketCount,
+                ticketCategory = 'gate',
+                adultCount = 1,
+                childCount = 0,
+                studentCount = 0,
+                seniorCount = 0,
+                totalAmount,
+                priceBreakdownStr,
+            } = args
+
             const pendingId = await createPendingConfirmation({
                 museumId,
                 museumName,
                 date,
                 time,
                 ticketCount,
-                ticketType: ticketType ?? 'adult',
-                pricePerTicket: pricePerTicket ?? 0,
+                ticketType: ticketCategory,
+                pricePerTicket: ticketCount > 0 ? Math.round(totalAmount / ticketCount) : 0,
                 totalAmount,
                 userId: ctx.userId,
             })
+
             return {
                 pendingConfirmationId: pendingId,
                 summary: {
@@ -123,9 +194,15 @@ export async function executeTool(toolName: string, args: Record<string, any>, c
                     date,
                     time,
                     ticketCount,
-                    ticketType,
-                    pricePerTicket,
+                    ticketCategory,
+                    breakdown: {
+                        adults: adultCount,
+                        children: childCount,
+                        students: studentCount,
+                        seniors: seniorCount,
+                    },
                     totalAmount,
+                    priceBreakdownStr: priceBreakdownStr ?? `${ticketCount} Ticket(s) — Total: ₹${totalAmount}`,
                     currency: 'INR',
                 },
                 requiresConfirmation: true,
@@ -137,6 +214,12 @@ export async function executeTool(toolName: string, args: Record<string, any>, c
             const { pendingConfirmationId } = args
             const booking = await createBookingFromConfirmation(pendingConfirmationId, ctx.userId)
             return booking
+        }
+
+        case 'get_trip_extras': {
+            const { lat, lng, date } = args
+            const extras = await planTripExtras({ lat, lng, date })
+            return extras ?? { nearbyPlaces: [], weather: undefined }
         }
 
         case 'get_user_bookings': {
@@ -155,3 +238,4 @@ export async function executeTool(toolName: string, args: Record<string, any>, c
             return { error: `Unknown tool: ${toolName}` }
     }
 }
+

@@ -13,6 +13,7 @@ import routeRoutes from './routes/routeRoutes'
 import tripRoutes from './routes/tripRoutes'
 import chatRoutes from './routes/chatRoutes'
 import bookingRoutes from './routes/bookingRoutes'
+import adminRoutes from './routes/adminRoutes'
 
 const app = express()
 
@@ -53,6 +54,7 @@ app.use('/api/routes', routeRoutes)
 app.use('/api/trips', tripRoutes)
 app.use('/api/chat', chatLimiter, chatRoutes)
 app.use('/api/bookings', bookingRoutes)
+app.use('/api/admin', adminRoutes)
 
 // ─── 404 ───────────────────────────────────────────────
 app.use((_req, res) => {

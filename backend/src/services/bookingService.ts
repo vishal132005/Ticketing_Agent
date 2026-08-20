@@ -1,4 +1,5 @@
 import { v4 as uuidv4 } from 'uuid'
+import QRCode from 'qrcode'
 import supabase from '../config/supabase'
 import { ApiError } from '../middleware/errorHandler'
 
@@ -84,6 +85,78 @@ export async function createBookingFromConfirmation(pendingId: string, userId: s
     }
 }
 
+export async function processBookingPayment(bookingId: string, userId: string) {
+    // 1. Fetch booking
+    const { data: booking, error } = await supabase
+        .from('bookings')
+        .select('*')
+        .eq('id', bookingId)
+        .eq('user_id', userId)
+        .single()
+
+    if (error || !booking) throw new ApiError('BOOKING_NOT_FOUND', 'Booking not found', 404)
+    if (booking.status === 'confirmed') return getBookingById(bookingId, userId)
+
+    const paymentId = `pay_mock_${Date.now().toString(36)}`
+
+    // 2. Update booking status to confirmed
+    const { error: updateErr } = await supabase
+        .from('bookings')
+        .update({
+            status: 'confirmed',
+            payment_id: paymentId,
+            updated_at: new Date().toISOString(),
+        })
+        .eq('id', bookingId)
+
+    if (updateErr) throw new ApiError('PAYMENT_FAILED', `Payment update failed: ${updateErr.message}`, 500)
+
+    // 3. Issue digital tickets with QR tokens
+    const ticketsToInsert = []
+    const qrToken = uuidv4()
+    const ticketNumber = `TKT-${booking.booking_reference}`
+
+    // Generate real QR code image data URL
+    let qrDataUrl = ''
+    try {
+        qrDataUrl = await QRCode.toDataURL(JSON.stringify({
+            ticketNumber,
+            qrToken,
+            bookingRef: booking.booking_reference,
+            museumName: booking.museum_name,
+            visitDate: booking.visit_date,
+            visitTime: booking.visit_time,
+            visitorCount: booking.visitor_count,
+        }))
+    } catch {
+        qrDataUrl = ''
+    }
+
+    ticketsToInsert.push({
+        id: uuidv4(),
+        booking_id: bookingId,
+        qr_token: qrToken,
+        ticket_number: ticketNumber,
+        status: 'valid',
+    })
+
+    const { error: ticketErr } = await supabase
+        .from('tickets')
+        .insert(ticketsToInsert)
+
+    if (ticketErr) {
+        console.warn('[MUSE Payment] Failed to insert ticket records:', ticketErr)
+    }
+
+    const updatedBooking = await getBookingById(bookingId, userId)
+    return {
+        ...updatedBooking,
+        qrDataUrl,
+        paymentId,
+        paymentStatus: 'success',
+    }
+}
+
 export async function getUserBookings(userId: string) {
     const { data, error } = await supabase
         .from('bookings')
@@ -104,5 +177,23 @@ export async function getBookingById(bookingId: string, userId: string) {
         .single()
 
     if (error || !data) throw new ApiError('BOOKING_NOT_FOUND', 'Booking not found', 404)
+
+    // Attach QR code data URL for any tickets present
+    if (data.tickets && data.tickets.length > 0) {
+        try {
+            const qrDataUrl = await QRCode.toDataURL(JSON.stringify({
+                ticketNumber: data.tickets[0].ticket_number,
+                qrToken: data.tickets[0].qr_token,
+                bookingRef: data.booking_reference,
+                museumName: data.museum_name,
+                visitDate: data.visit_date,
+            }))
+            data.qrDataUrl = qrDataUrl
+        } catch {
+            data.qrDataUrl = null
+        }
+    }
+
     return data
 }
+

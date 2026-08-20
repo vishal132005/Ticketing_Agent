@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express'
-import { getUserBookings, getBookingById } from '../services/bookingService'
+import { getUserBookings, getBookingById, processBookingPayment } from '../services/bookingService'
 import { ApiError } from '../middleware/errorHandler'
 
 function extractUserId(req: Request): string | undefined {
@@ -32,3 +32,16 @@ export async function getBooking(req: Request, res: Response, next: NextFunction
         next(err)
     }
 }
+
+export async function payBooking(req: Request, res: Response, next: NextFunction) {
+    try {
+        const userId = extractUserId(req)
+        if (!userId) throw new ApiError('UNAUTHORIZED', 'Sign in to process payment', 401)
+        const bookingId = req.params['id'] as string
+        const result = await processBookingPayment(bookingId, userId)
+        res.json({ success: true, booking: result })
+    } catch (err) {
+        next(err)
+    }
+}
+

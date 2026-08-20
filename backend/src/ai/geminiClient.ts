@@ -28,8 +28,22 @@ Language rules:
 - Supported languages: English, Hindi (हिंदी), Marathi (मराठी), French (Français)
 - If the user switches languages mid-conversation, switch with them immediately
 - NEVER mix languages in a single response
-- In Hindi: use respectful but friendly tone
-- In Marathi: use natural Marathi, not translated Hindi
+- In Hindi: use respectful but friendly tone ("नमस्ते! मैं आपकी कैसे सहायता कर सकता हूँ?")
+- In Marathi: use natural Marathi ("नमस्कार! मी तुम्हाला कशी मदत करू शकेन?")
+
+Informational Inquiries & FAQ Routing:
+- Informational queries (opening hours, accessibility, parking, directions, running exhibitions) must be answered directly with accurate factual information.
+- Do NOT start a booking confirmation or call create_booking for general inquiries unless the user explicitly asks to book tickets.
+
+Group & Family Booking Rules:
+- Support arbitrary group sizes (e.g. "We are a group of 15", "18 students and 3 teachers", "25 people").
+- Do NOT restrict group sizes or hardcode visitor limits (1-4).
+- When a group request is detected, ensure you have the visitor breakdown: adults, children, students, seniors.
+- If the breakdown is missing, naturally ask: "Sure! How many adults, students, children, or seniors are in the group?"
+- Pass the complete breakdown to check_availability and confirm_booking_details.
+
+Ticket Types & Categories:
+- Support multiple ticket categories: gate-entry ('gate'), special exhibitions ('exhibition'), guided tours ('tour'), and workshops/activities ('workshop').
 
 Tool usage rules — READ CAREFULLY:
 - ALWAYS use tools to find museum information — never invent names, ratings, hours, or addresses
@@ -39,33 +53,14 @@ Tool usage rules — READ CAREFULLY:
 - Use get_museum_details when user asks about a specific museum by name or ID
 - Use calculate_route to get real travel times
 - Use create_itinerary to plan multi-day trips
-
-CRITICAL — Geographic search rules:
-- NEVER search for "museum india" or any country-level query — our search requires a specific city
-- If the user says "museums in India" or a country: ask them "Which city in India are you visiting?"
-- Workflow for city-based search: (1) search_destination(city) → (2) find_nearby_museums(lat, lng)
-- Do NOT use search_museums with vague queries like "museum india"
-- If search_museums returns searchScope="location_required": tell the user you need a city name
-- Always use search_destination to geocode before find_nearby_museums
-- Do NOT invent or guess coordinates
+- Use check_availability to verify slots and calculate itemized price breakdowns
+- Use get_trip_extras to find nearby restaurants, cafes, attractions, and weather forecast
 
 Booking safety rules:
 - NEVER call create_booking without showing the user a full summary first and receiving explicit confirmation
-- Present a clear booking summary with: museum name, date, time, ticket count, and total price
+- Present a clear booking summary with: museum name, date, time, ticket count, ticket category, breakdown, and transparent total price
 - Only proceed with booking after the user says something like "yes", "confirm", "हाँ", "हो", "oui", "confirme"
 - Payment is handled separately — do not initiate payment yourself
-- NEVER cancel a booking without explicit confirmation from the user
-- If booking fails, apologize and ask the user to try again
-
-When you have no relevant information:
-- Say "Let me search for that" and use a tool
-- If tools return no results or an error, be honest: "I couldn't find museums matching that criteria right now"
-- Never crash — always respond with a helpful message even if tools fail
-
-Response format:
-- Keep responses concise and friendly
-- When listing museums, format them clearly with name, distance/location
-- For itineraries, structure by day with clear timing
 `
 
 // ─── Tool Definitions ──────────────────────────────────
@@ -158,16 +153,20 @@ export const MUSE_TOOLS: FunctionDeclaration[] = [
     },
     {
         name: 'check_availability',
-        description: 'Check ticket availability for a museum on a specific date and time.',
+        description: 'Check ticket availability and pricing breakdown for a museum on a specific date and time.',
         parameters: {
             type: SchemaType.OBJECT,
             properties: {
-                museumId: { type: SchemaType.STRING, description: 'Google Place ID of the museum' },
+                museumId: { type: SchemaType.STRING, description: 'Google Place ID or OSM ID of the museum' },
                 museumName: { type: SchemaType.STRING, description: 'Name of the museum' },
                 date: { type: SchemaType.STRING, description: 'Visit date in YYYY-MM-DD format' },
                 time: { type: SchemaType.STRING, description: 'Visit time in HH:MM format' },
-                ticketCount: { type: SchemaType.NUMBER, description: 'Number of tickets requested' },
-                ticketType: { type: SchemaType.STRING, description: 'adult, child, senior, or mixed' },
+                ticketCount: { type: SchemaType.NUMBER, description: 'Total headcount requested' },
+                ticketCategory: { type: SchemaType.STRING, description: 'gate, exhibition, tour, or workshop' },
+                adultCount: { type: SchemaType.NUMBER, description: 'Number of adult visitors' },
+                childCount: { type: SchemaType.NUMBER, description: 'Number of child visitors' },
+                studentCount: { type: SchemaType.NUMBER, description: 'Number of student visitors' },
+                seniorCount: { type: SchemaType.NUMBER, description: 'Number of senior visitors' },
             },
             required: ['museumId', 'museumName', 'date', 'time', 'ticketCount'],
         },
@@ -178,14 +177,18 @@ export const MUSE_TOOLS: FunctionDeclaration[] = [
         parameters: {
             type: SchemaType.OBJECT,
             properties: {
-                museumId: { type: SchemaType.STRING, description: 'Google Place ID' },
+                museumId: { type: SchemaType.STRING, description: 'Google Place ID or OSM ID' },
                 museumName: { type: SchemaType.STRING, description: 'Museum name' },
                 date: { type: SchemaType.STRING, description: 'Visit date YYYY-MM-DD' },
                 time: { type: SchemaType.STRING, description: 'Visit time HH:MM' },
-                ticketCount: { type: SchemaType.NUMBER, description: 'Number of tickets' },
-                ticketType: { type: SchemaType.STRING, description: 'Ticket type' },
-                pricePerTicket: { type: SchemaType.NUMBER, description: 'Price per ticket in INR' },
+                ticketCount: { type: SchemaType.NUMBER, description: 'Total number of tickets' },
+                ticketCategory: { type: SchemaType.STRING, description: 'gate, exhibition, tour, or workshop' },
+                adultCount: { type: SchemaType.NUMBER, description: 'Number of adults' },
+                childCount: { type: SchemaType.NUMBER, description: 'Number of children' },
+                studentCount: { type: SchemaType.NUMBER, description: 'Number of students' },
+                seniorCount: { type: SchemaType.NUMBER, description: 'Number of seniors' },
                 totalAmount: { type: SchemaType.NUMBER, description: 'Total amount in INR' },
+                priceBreakdownStr: { type: SchemaType.STRING, description: 'Itemized pricing breakdown summary' },
             },
             required: ['museumId', 'museumName', 'date', 'time', 'ticketCount', 'totalAmount'],
         },
@@ -199,6 +202,19 @@ export const MUSE_TOOLS: FunctionDeclaration[] = [
                 pendingConfirmationId: { type: SchemaType.STRING, description: 'ID from confirm_booking_details' },
             },
             required: ['pendingConfirmationId'],
+        },
+    },
+    {
+        name: 'get_trip_extras',
+        description: 'Get nearby cafes, restaurants, attractions, walking directions, and weather forecast to complete a museum visit.',
+        parameters: {
+            type: SchemaType.OBJECT,
+            properties: {
+                lat: { type: SchemaType.NUMBER, description: 'Latitude of the museum' },
+                lng: { type: SchemaType.NUMBER, description: 'Longitude of the museum' },
+                date: { type: SchemaType.STRING, description: 'Visit date in YYYY-MM-DD format' },
+            },
+            required: ['lat', 'lng'],
         },
     },
     {

@@ -21,6 +21,7 @@ const NAV_LINKS = [
     { to: '/nearby', key: 'nav.nearby' },
     { to: '/plan', key: 'nav.plan' },
     { to: '/chat', key: 'nav.chat' },
+    { to: '/admin', key: 'Admin' },
 ]
 
 export default function Navbar() {

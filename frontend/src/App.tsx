@@ -13,6 +13,7 @@ const NearbyPage = lazy(() => import('@/pages/NearbyPage'))
 const ChatPage = lazy(() => import('@/pages/ChatPage'))
 const TripPlannerPage = lazy(() => import('@/pages/TripPlannerPage'))
 const MuseumDetailPage = lazy(() => import('@/pages/MuseumDetailPage'))
+const AdminDashboardPage = lazy(() => import('@/pages/AdminDashboardPage'))
 
 // ─── Query client ──────────────────────────────────────
 const queryClient = new QueryClient({
@@ -49,6 +50,7 @@ function AnimatedRoutes() {
                 <Route path="/chat" element={<ChatPage />} />
                 <Route path="/plan" element={<TripPlannerPage />} />
                 <Route path="/museums/:id" element={<MuseumDetailPage />} />
+                <Route path="/admin" element={<AdminDashboardPage />} />
                 {/* 404 fallback */}
                 <Route
                     path="*"
