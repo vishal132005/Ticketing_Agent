@@ -13,6 +13,7 @@ import routeRoutes from './routes/routeRoutes'
 import tripRoutes from './routes/tripRoutes'
 import chatRoutes from './routes/chatRoutes'
 import bookingRoutes from './routes/bookingRoutes'
+import paymentRoutes from './routes/paymentRoutes'
 import adminRoutes from './routes/adminRoutes'
 
 const app = express()
@@ -23,7 +24,7 @@ app.use(cors({
     origin: [env.frontendUrl, 'http://localhost:5173'],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Razorpay-Signature'],
 }))
 
 // ─── Rate Limiting ─────────────────────────────────────
@@ -43,7 +44,12 @@ const chatLimiter = rateLimit({
 })
 
 app.use(limiter)
-app.use(express.json({ limit: '2mb' }))
+app.use(express.json({
+    limit: '2mb',
+    verify: (req: any, _res, buf) => {
+        req.rawBody = buf
+    },
+}))
 app.use(express.urlencoded({ extended: true }))
 
 // ─── Routes ────────────────────────────────────────────
@@ -54,6 +60,7 @@ app.use('/api/routes', routeRoutes)
 app.use('/api/trips', tripRoutes)
 app.use('/api/chat', chatLimiter, chatRoutes)
 app.use('/api/bookings', bookingRoutes)
+app.use('/api/payments', paymentRoutes)
 app.use('/api/admin', adminRoutes)
 
 // ─── 404 ───────────────────────────────────────────────

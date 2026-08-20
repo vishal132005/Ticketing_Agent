@@ -35,4 +35,6 @@ export const env = {
 
     razorpayKeyId: optional('RAZORPAY_KEY_ID', ''),
     razorpayKeySecret: optional('RAZORPAY_KEY_SECRET', ''),
+    razorpayWebhookSecret: optional('RAZORPAY_WEBHOOK_SECRET', ''),
+    razorpayMode: optional('RAZORPAY_MODE', 'test'),
 } as const

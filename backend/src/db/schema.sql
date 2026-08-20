@@ -157,6 +157,25 @@ CREATE TABLE IF NOT EXISTS bookings (
 );
 
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_id TEXT;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS razorpay_order_id TEXT;
+
+-- ─── Payments ─────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS payments (
+    id                    UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    booking_id            UUID NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+    user_id               UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    razorpay_order_id     TEXT NOT NULL,
+    razorpay_payment_id   TEXT,
+    razorpay_signature    TEXT,
+    amount                NUMERIC(10,2) NOT NULL,
+    currency              TEXT NOT NULL DEFAULT 'INR',
+    status                TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created', 'captured', 'failed', 'refunded')),
+    gateway               TEXT NOT NULL DEFAULT 'razorpay',
+    error_code            TEXT,
+    error_description     TEXT,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at            TIMESTAMPTZ
+);
 
 -- ─── Tickets ──────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS tickets (
@@ -201,6 +220,10 @@ CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_id ON chat_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_session_id ON chat_messages(session_id);
 CREATE INDEX IF NOT EXISTS idx_museum_enrichment_place_id ON museum_enrichment(google_place_id);
 CREATE INDEX IF NOT EXISTS idx_itineraries_trip_id ON itineraries(trip_id);
+CREATE INDEX IF NOT EXISTS idx_payments_booking_id ON payments(booking_id);
+CREATE INDEX IF NOT EXISTS idx_payments_user_id ON payments(user_id);
+CREATE INDEX IF NOT EXISTS idx_payments_razorpay_order_id ON payments(razorpay_order_id);
+CREATE INDEX IF NOT EXISTS idx_payments_razorpay_payment_id ON payments(razorpay_payment_id);
 CREATE UNIQUE INDEX IF NOT EXISTS museum_enrichment_external_id_idx ON museum_enrichment (external_id) WHERE external_id IS NOT NULL;
 
 -- ─── Row Level Security ───────────────────────────────────
@@ -209,6 +232,7 @@ ALTER TABLE trips ENABLE ROW LEVEL SECURITY;
 ALTER TABLE itineraries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bookings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tickets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chat_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chat_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE museum_enrichment ENABLE ROW LEVEL SECURITY;
@@ -245,6 +269,10 @@ CREATE POLICY "bookings_own" ON bookings FOR ALL USING (auth.uid() = user_id);
 DROP POLICY IF EXISTS "tickets_via_booking" ON tickets;
 CREATE POLICY "tickets_via_booking" ON tickets FOR ALL
     USING (EXISTS (SELECT 1 FROM bookings WHERE bookings.id = tickets.booking_id AND bookings.user_id = auth.uid()));
+
+-- Payments: users see only their own
+DROP POLICY IF EXISTS "payments_own" ON payments;
+CREATE POLICY "payments_own" ON payments FOR ALL USING (auth.uid() = user_id);
 
 -- Chat sessions: users see their own, anonymous sessions visible to anyone with the ID
 DROP POLICY IF EXISTS "chat_sessions_own" ON chat_sessions;

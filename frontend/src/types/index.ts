@@ -284,7 +284,46 @@ export interface Ticket {
     qrToken: string
     ticketNumber: string
     status: 'valid' | 'used' | 'cancelled'
-    createdAt: string
+    qrDataUrl?: string | null
+    createdAt?: string
+}
+
+export interface Receipt {
+    receiptNumber: string
+    bookingReference: string
+    museumName: string
+    visitDate: string
+    visitTime?: string
+    ticketType: string
+    visitorCount: number
+    amount: number
+    currency: string
+    paymentId: string
+    paymentStatus: string
+    paymentMethod: string
+    paidAt: string
+}
+
+export interface PaymentInitiateResponse {
+    keyId: string
+    orderId: string
+    amount: number
+    currency: string
+    bookingId: string
+    bookingReference: string
+    museumName: string
+    prefill: {
+        name: string
+        email: string
+        contact: string
+    }
+}
+
+export interface PaymentVerifyResponse {
+    success: boolean
+    booking: Booking
+    ticket: Ticket
+    receipt: Receipt
 }
 
 // ─── User Types ────────────────────────────────────────

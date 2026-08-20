@@ -22,16 +22,20 @@ import {
     PanelLeftOpen,
     CreditCard,
     AlertCircle,
+    QrCode,
+    Receipt as ReceiptIcon,
 } from 'lucide-react'
 import { chatService } from '@/services/chatService'
 import { museumService } from '@/services/museumService'
 import { bookingService } from '@/services/bookingService'
-import type { ChatMessage, AIResponse, ToolCall, Museum, BookingSummary, ChatSession } from '@/types'
+import { paymentService } from '@/services/paymentService'
+import type { ChatMessage, AIResponse, ToolCall, Museum, BookingSummary, ChatSession, PaymentVerifyResponse, Ticket } from '@/types'
 import { chatMessage, pageTransition } from '@/animations/variants'
 import { useLocation as useLocationCtx } from '@/contexts/LocationContext'
 import { useAuth } from '@/contexts/AuthContext'
 import MuseumCard from '@/components/museum/MuseumCard'
 import { TripExtrasCard } from '@/components/chat/TripExtras'
+import { TicketReceiptModal } from '@/components/booking/TicketReceiptModal'
 
 // ─── Types ─────────────────────────────────────────────
 
@@ -216,13 +220,37 @@ function BookingConfirmationCard({
  * Pending Payment Card (booking created in DB with status = pending_payment)
  */
 function PendingPaymentCard({ booking }: { booking: BookingSummary }) {
-    const [showPaymentNotice, setShowPaymentNotice] = useState(false)
+    const queryClient = useQueryClient()
+    const [isPaying, setIsPaying] = useState(false)
+    const [paymentError, setPaymentError] = useState<string | null>(null)
+    const [showModal, setShowModal] = useState(false)
+    const [verifiedResult, setVerifiedResult] = useState<PaymentVerifyResponse | null>(null)
     const formattedDate = booking.displayDate || formatDisplayDate(booking.date)
 
-    const handleContinuePayment = () => {
-        // Placeholder — Razorpay integration will initiate checkout order
-        setShowPaymentNotice(true)
-        setTimeout(() => setShowPaymentNotice(false), 3500)
+    const handleContinuePayment = async () => {
+        if (!booking.bookingId) return
+        setIsPaying(true)
+        setPaymentError(null)
+
+        await paymentService.openCheckout({
+            bookingId: booking.bookingId,
+            museumName: booking.museumName,
+            onSuccess: (result) => {
+                setIsPaying(false)
+                setVerifiedResult(result)
+                setShowModal(true)
+                queryClient.invalidateQueries({ queryKey: ['booking', booking.bookingId] })
+                queryClient.invalidateQueries({ queryKey: ['bookings'] })
+                queryClient.invalidateQueries({ queryKey: ['chat-sessions'] })
+            },
+            onFailure: (err) => {
+                setIsPaying(false)
+                setPaymentError(err.message || 'Payment was not completed. Your booking is still pending payment.')
+            },
+            onDismiss: () => {
+                setIsPaying(false)
+            },
+        })
     }
 
     return (
@@ -268,10 +296,12 @@ function PendingPaymentCard({ booking }: { booking: BookingSummary }) {
             </div>
 
             <AnimatePresence>
-                {showPaymentNotice && (
-                    <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2.5 text-xs text-blue-800">
-                        <AlertCircle size={13} className="flex-shrink-0" />
-                        Payment integration coming soon. Your booking is safely reserved.
+                {paymentError && (
+                    <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="flex flex-col gap-1.5 bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-800">
+                        <div className="flex items-center gap-2">
+                            <AlertCircle size={14} className="text-red-600 flex-shrink-0" />
+                            <span>{paymentError}</span>
+                        </div>
                     </motion.div>
                 )}
             </AnimatePresence>
@@ -280,10 +310,20 @@ function PendingPaymentCard({ booking }: { booking: BookingSummary }) {
                 <button
                     type="button"
                     onClick={handleContinuePayment}
-                    className="flex-1 bg-amber-500 hover:bg-amber-600 text-white py-2.5 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors shadow-xs"
+                    disabled={isPaying}
+                    className="flex-1 bg-amber-500 hover:bg-amber-600 text-white py-2.5 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
                 >
-                    <CreditCard size={13} />
-                    Continue Payment
+                    {isPaying ? (
+                        <>
+                            <Loader2 size={13} className="animate-spin" />
+                            Connecting Razorpay...
+                        </>
+                    ) : (
+                        <>
+                            <CreditCard size={13} />
+                            {paymentError ? 'Try Again' : 'Continue Payment'}
+                        </>
+                    )}
                 </button>
                 {booking.bookingId && (
                     <Link
@@ -295,6 +335,16 @@ function PendingPaymentCard({ booking }: { booking: BookingSummary }) {
                     </Link>
                 )}
             </div>
+
+            {showModal && verifiedResult && (
+                <TicketReceiptModal
+                    isOpen={showModal}
+                    onClose={() => setShowModal(false)}
+                    booking={verifiedResult.booking}
+                    ticket={verifiedResult.ticket}
+                    receipt={verifiedResult.receipt}
+                />
+            )}
         </motion.div>
     )
 }
@@ -305,11 +355,20 @@ function PendingPaymentCard({ booking }: { booking: BookingSummary }) {
 function ConfirmedBookingCard({
     booking,
     isUsed = false,
+    ticket,
 }: {
     booking: BookingSummary
     isUsed?: boolean
+    ticket?: Ticket | null
 }) {
+    const [showModal, setShowModal] = useState(false)
+    const [modalTab, setModalTab] = useState<'ticket' | 'receipt'>('ticket')
     const formattedDate = booking.displayDate || formatDisplayDate(booking.date)
+
+    const handleOpenModal = (tab: 'ticket' | 'receipt') => {
+        setModalTab(tab)
+        setShowModal(true)
+    }
 
     return (
         <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="bg-white border border-green-300/60 rounded-2xl p-5 shadow-xs space-y-4 my-2 max-w-md">
@@ -357,13 +416,34 @@ function ConfirmedBookingCard({
                 </div>
             </div>
 
-            <Link
-                to="/bookings"
-                className="w-full bg-charcoal hover:bg-charcoal-800 text-white py-2.5 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors shadow-xs"
-            >
-                <ExternalLink size={13} />
-                View in My Bookings
-            </Link>
+            <div className="flex items-center gap-2 pt-1">
+                <button
+                    type="button"
+                    onClick={() => handleOpenModal('ticket')}
+                    className="flex-1 btn-primary py-2.5 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                >
+                    <QrCode size={13} />
+                    View Ticket
+                </button>
+                <button
+                    type="button"
+                    onClick={() => handleOpenModal('receipt')}
+                    className="px-3.5 py-2.5 rounded-xl border border-museum-border text-charcoal text-xs font-medium hover:bg-museum-bg transition-colors flex items-center gap-1 cursor-pointer"
+                >
+                    <ReceiptIcon size={13} />
+                    Receipt
+                </button>
+            </div>
+
+            {showModal && (
+                <TicketReceiptModal
+                    isOpen={showModal}
+                    onClose={() => setShowModal(false)}
+                    booking={booking}
+                    ticket={ticket || (booking as any).tickets?.[0]}
+                    initialTab={modalTab}
+                />
+            )}
         </motion.div>
     )
 }
@@ -431,6 +511,7 @@ function LiveBookingCard({
 
     // Reconcile live DB record over historical snapshot
     const liveStatus = liveBooking?.status ?? initialBooking.status ?? 'pending_payment'
+    const liveTicket = liveBooking?.tickets?.[0] || liveBooking?.ticket
     const reconciledBooking: BookingSummary = {
         ...initialBooking,
         status: liveStatus,
@@ -448,9 +529,9 @@ function LiveBookingCard({
         case 'pending_payment':
             return <PendingPaymentCard booking={reconciledBooking} />
         case 'confirmed':
-            return <ConfirmedBookingCard booking={reconciledBooking} />
+            return <ConfirmedBookingCard booking={reconciledBooking} ticket={liveTicket} />
         case 'used':
-            return <ConfirmedBookingCard booking={reconciledBooking} isUsed />
+            return <ConfirmedBookingCard booking={reconciledBooking} isUsed ticket={liveTicket} />
         case 'cancelled':
         case 'refunded':
             return <CancelledBookingCard booking={reconciledBooking} />
