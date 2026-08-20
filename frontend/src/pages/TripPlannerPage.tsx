@@ -1,13 +1,15 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-    MapPin, Calendar, Heart, Users, Sparkles,
+    MapPin, Calendar, Sparkles,
     ArrowRight, ArrowLeft, Loader2, AlertCircle,
-    Check, Clock, Navigation,
+    Check, Clock, Navigation, Search, X,
 } from 'lucide-react'
 import { tripService } from '@/services/tripService'
+import { locationService } from '@/services/locationService'
+import type { LocationSearchResult } from '@/services/locationService'
 import type { TripPreferences, TravelGroup, Itinerary } from '@/types'
 import { pageTransition, stepForward } from '@/animations/variants'
 
@@ -57,34 +59,164 @@ function StepIndicator({ current }: { current: number }) {
     )
 }
 
-// ─── Step 1: Destination ───────────────────────────────
+// ─── Step 1: Destination (search + select) ─────────────
 
-function Step1({
-    destination,
-    onChange,
+function DestinationSearchStep({
+    selected,
+    onSelect,
+    onClear,
 }: {
-    destination: string
-    onChange: (v: string) => void
+    selected: LocationSearchResult | null
+    onSelect: (r: LocationSearchResult) => void
+    onClear: () => void
 }) {
     const { t } = useTranslation()
-    return (
-        <div className="space-y-6">
-            <div>
+    const [query, setQuery] = useState('')
+    const [results, setResults] = useState<LocationSearchResult[]>([])
+    const [searching, setSearching] = useState(false)
+    const [searchError, setSearchError] = useState<string | null>(null)
+    const [open, setOpen] = useState(false)
+    const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const containerRef = useRef<HTMLDivElement>(null)
+
+    // Close dropdown on outside click
+    useEffect(() => {
+        function handleClick(e: MouseEvent) {
+            if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+                setOpen(false)
+            }
+        }
+        document.addEventListener('mousedown', handleClick)
+        return () => document.removeEventListener('mousedown', handleClick)
+    }, [])
+
+    // Debounced search
+    useEffect(() => {
+        if (debounceRef.current) clearTimeout(debounceRef.current)
+        if (!query.trim()) {
+            setResults([])
+            setSearchError(null)
+            setOpen(false)
+            return
+        }
+        debounceRef.current = setTimeout(async () => {
+            setSearching(true)
+            setSearchError(null)
+            try {
+                const res = await locationService.searchLocation(query.trim())
+                setResults(res)
+                setOpen(true)
+                if (res.length === 0) {
+                    setSearchError(`No results found for "${query.trim()}"`)
+                }
+            } catch {
+                setSearchError('Could not reach location service. Is the backend running?')
+                setOpen(false)
+            } finally {
+                setSearching(false)
+            }
+        }, 400)
+    }, [query])
+
+    const handleSelect = (r: LocationSearchResult) => {
+        onSelect(r)
+        setOpen(false)
+        setQuery('')
+        setResults([])
+    }
+
+    // ── if a destination is already selected, show a confirmation chip ──
+    if (selected) {
+        return (
+            <div className="space-y-6">
                 <label className="block text-sm font-medium text-charcoal mb-3">
                     {t('plan.step1.title')}
                 </label>
-                <div className="relative">
-                    <MapPin size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-stone" />
-                    <input
-                        type="text"
-                        value={destination}
-                        onChange={e => onChange(e.target.value)}
-                        placeholder={t('plan.step1.placeholder')}
-                        autoFocus
-                        className="w-full pl-12 pr-4 py-4 rounded-2xl border border-museum-border bg-white text-charcoal text-sm outline-none focus:border-gold/60 transition-colors shadow-sm"
-                    />
+                <div className="flex items-center gap-3 px-4 py-4 rounded-2xl border border-gold/50 bg-gold/5 shadow-sm">
+                    <div className="w-8 h-8 rounded-full bg-gold/20 flex items-center justify-center flex-shrink-0">
+                        <Check size={14} className="text-gold" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-charcoal truncate">
+                            {selected.city || selected.name}
+                        </p>
+                        <p className="text-xs text-stone truncate">{selected.address}</p>
+                    </div>
+                    <button
+                        onClick={onClear}
+                        className="flex-shrink-0 flex items-center gap-1 text-xs text-stone hover:text-charcoal transition-colors"
+                    >
+                        <X size={12} /> Change
+                    </button>
                 </div>
             </div>
+        )
+    }
+
+    // ── search input + dropdown ──
+    return (
+        <div className="space-y-4" ref={containerRef}>
+            <label className="block text-sm font-medium text-charcoal mb-3">
+                {t('plan.step1.title')}
+            </label>
+            <div className="relative">
+                <MapPin size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-stone pointer-events-none" />
+                <input
+                    type="text"
+                    value={query}
+                    onChange={e => setQuery(e.target.value)}
+                    placeholder={t('plan.step1.placeholder')}
+                    autoFocus
+                    className="w-full pl-12 pr-10 py-4 rounded-2xl border border-museum-border bg-white text-charcoal text-sm outline-none focus:border-gold/60 transition-colors shadow-sm"
+                />
+                <div className="absolute right-4 top-1/2 -translate-y-1/2">
+                    {searching
+                        ? <Loader2 size={16} className="animate-spin text-stone" />
+                        : query
+                            ? <Search size={16} className="text-stone" />
+                            : null
+                    }
+                </div>
+
+                {/* Dropdown results */}
+                <AnimatePresence>
+                    {open && results.length > 0 && (
+                        <motion.ul
+                            initial={{ opacity: 0, y: -8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -8 }}
+                            transition={{ duration: 0.15 }}
+                            className="absolute z-50 left-0 right-0 top-full mt-2 bg-white border border-museum-border rounded-2xl shadow-lg overflow-hidden"
+                        >
+                            {results.map(r => (
+                                <li key={r.placeId}>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleSelect(r)}
+                                        className="w-full flex items-start gap-3 px-4 py-3 hover:bg-ivory text-left transition-colors group"
+                                    >
+                                        <MapPin size={14} className="text-gold flex-shrink-0 mt-0.5" />
+                                        <div className="min-w-0">
+                                            <p className="text-sm font-medium text-charcoal truncate">
+                                                {r.city || r.name}
+                                            </p>
+                                            <p className="text-xs text-stone truncate">{r.address}</p>
+                                        </div>
+                                    </button>
+                                </li>
+                            ))}
+                        </motion.ul>
+                    )}
+                </AnimatePresence>
+            </div>
+
+            {/* Inline error / no-results */}
+            {searchError && !searching && (
+                <div className="flex items-center gap-2 text-xs text-stone px-1">
+                    <AlertCircle size={13} className="flex-shrink-0" />
+                    {searchError}
+                </div>
+            )}
         </div>
     )
 }
@@ -347,6 +479,7 @@ export default function TripPlannerPage() {
 
     // Form state
     const [destination, setDestination] = useState(searchParams.get('destination') || '')
+    const [selectedLocation, setSelectedLocation] = useState<LocationSearchResult | null>(null)
     const [startDate, setStartDate] = useState('')
     const [endDate, setEndDate] = useState('')
     const [interests, setInterests] = useState<string[]>([])
@@ -357,12 +490,22 @@ export default function TripPlannerPage() {
     const [itinerary, setItinerary] = useState<Itinerary | null>(null)
     const [genError, setGenError] = useState<string | null>(null)
 
+    const handleLocationSelect = (r: LocationSearchResult) => {
+        setSelectedLocation(r)
+        setDestination(r.city || r.name)
+    }
+
+    const handleLocationClear = () => {
+        setSelectedLocation(null)
+        setDestination('')
+    }
+
     const toggleInterest = (key: string) => {
         setInterests(prev => prev.includes(key) ? prev.filter(i => i !== key) : [...prev, key])
     }
 
     const canProceed = () => {
-        if (step === 1) return destination.trim().length > 0
+        if (step === 1) return selectedLocation !== null
         if (step === 2) return true // dates are optional
         if (step === 3) return interests.length > 0
         if (step === 4) return travelGroup !== null
@@ -382,6 +525,14 @@ export default function TripPlannerPage() {
 
         const prefs: TripPreferences = {
             destination: destination.trim(),
+            destinationLocation: selectedLocation ? {
+                type: 'destination',
+                latitude: selectedLocation.latitude,
+                longitude: selectedLocation.longitude,
+                city: selectedLocation.city,
+                country: selectedLocation.country,
+                address: selectedLocation.address,
+            } : undefined,
             startDate: startDate || undefined,
             endDate: endDate || undefined,
             interests,
@@ -438,7 +589,11 @@ export default function TripPlannerPage() {
                                 exit="exit"
                             >
                                 {step === 1 && (
-                                    <Step1 destination={destination} onChange={setDestination} />
+                                    <DestinationSearchStep
+                                        selected={selectedLocation}
+                                        onSelect={handleLocationSelect}
+                                        onClear={handleLocationClear}
+                                    />
                                 )}
                                 {step === 2 && (
                                     <Step2
@@ -502,7 +657,7 @@ export default function TripPlannerPage() {
                     {step === 5 && !isGenerating && (
                         <div className="flex items-center justify-between mt-6">
                             <button
-                                onClick={() => { setStep(1); setItinerary(null); setGenError(null) }}
+                                onClick={() => { setStep(1); setItinerary(null); setGenError(null); setSelectedLocation(null); setDestination('') }}
                                 className="btn-ghost flex items-center gap-2"
                             >
                                 <ArrowLeft size={16} />
