@@ -17,8 +17,8 @@ import { SimpleCache, roundCoord } from '../utils/simpleCache'
 const BASE_URL = env.nominatimBaseUrl
 // OSM Nominatim Usage Policy: https://operations.osmfoundation.org/policies/nominatim/
 // Requires identifying User-Agent string and prohibits high-frequency requests.
-const USER_AGENT = 'MUSE-SIH2026/1.0 github.com/muse-sih2026'
-const TIMEOUT_MS = 10_000
+const USER_AGENT = 'MUSE-SIH2026/1.0 (contact: info@muse-sih2026.app; github.com/muse-sih2026)'
+const TIMEOUT_MS = 6_000
 
 // Dedicated axios instance — overrides axios's default User-Agent at the instance level
 // This is necessary because Nominatim returns 403 for the default axios/1.x agent.

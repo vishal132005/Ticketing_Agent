@@ -21,6 +21,7 @@ export interface ToolContext {
     currentLng?: number
     activeMuseum?: Museum | null
     runtimeDateContext?: RuntimeDateContext
+    userMessage?: string
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -260,6 +261,16 @@ export async function executeTool(toolName: string, args: Record<string, any>, c
         }
 
         case 'get_user_bookings': {
+            // Deterministic Application-Level Guard
+            const msg = (ctx.userMessage || '').toLowerCase()
+            const bookingKeywords = ['book', 'ticket', 'past', 'history', 'visit', 'reservation']
+            const isRelevant = bookingKeywords.some(kw => msg.includes(kw))
+            
+            if (!isRelevant) {
+                console.log('[MUSE Tool] get_user_bookings denied: no relevant keywords in user message.')
+                return { error: 'Action denied: User did not explicitly request booking information. Do not show bookings.' }
+            }
+
             if (!ctx.userId) return { error: 'Please sign in to view bookings' }
             const { limit = 10 } = args
             const { data } = await supabase

@@ -73,6 +73,18 @@ CREATE TABLE IF NOT EXISTS museum_enrichment (
     booking_url           TEXT,
     accessibility_info    TEXT,
     languages_supported   TEXT[],
+    
+    -- Verified Official Data Extensions
+    official_website      TEXT,
+    official_booking_url  TEXT,
+    official_events_url   TEXT,
+    galleries             TEXT[],
+    opening_hours         TEXT[],
+    photography_rules     TEXT,
+    events_json           JSONB,
+    last_verified_at      TIMESTAMPTZ,
+    is_partner            BOOLEAN NOT NULL DEFAULT false,
+    
     created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at            TIMESTAMPTZ
 );
@@ -81,6 +93,15 @@ CREATE TABLE IF NOT EXISTS museum_enrichment (
 ALTER TABLE museum_enrichment ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT 'google_places' CHECK (provider IN ('google_places', 'osm', 'manual'));
 ALTER TABLE museum_enrichment ADD COLUMN IF NOT EXISTS external_id TEXT;
 ALTER TABLE museum_enrichment ALTER COLUMN google_place_id DROP NOT NULL;
+ALTER TABLE museum_enrichment ADD COLUMN IF NOT EXISTS official_website TEXT;
+ALTER TABLE museum_enrichment ADD COLUMN IF NOT EXISTS official_booking_url TEXT;
+ALTER TABLE museum_enrichment ADD COLUMN IF NOT EXISTS official_events_url TEXT;
+ALTER TABLE museum_enrichment ADD COLUMN IF NOT EXISTS galleries TEXT[];
+ALTER TABLE museum_enrichment ADD COLUMN IF NOT EXISTS opening_hours TEXT[];
+ALTER TABLE museum_enrichment ADD COLUMN IF NOT EXISTS photography_rules TEXT;
+ALTER TABLE museum_enrichment ADD COLUMN IF NOT EXISTS events_json JSONB;
+ALTER TABLE museum_enrichment ADD COLUMN IF NOT EXISTS last_verified_at TIMESTAMPTZ;
+ALTER TABLE museum_enrichment ADD COLUMN IF NOT EXISTS is_partner BOOLEAN NOT NULL DEFAULT false;
 
 -- ─── Trips ────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS trips (

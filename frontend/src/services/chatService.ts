@@ -16,7 +16,9 @@ export const chatService = {
         message: ChatMessage
         aiResponse: AIResponse
     }> {
-        const res = await apiClient.post('/chat/message', params)
+        const res = await apiClient.post('/chat/message', params, {
+            timeout: 45000,
+        })
         return res.data
     },
 

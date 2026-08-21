@@ -18,6 +18,8 @@ export interface TicketInfo {
     freeEntry?: boolean
     bookingRequired?: boolean
     bookingUrl?: string
+    partner?: boolean
+    ticketTypes?: Array<{ name: string; price: number }>
 }
 
 export interface MuseumAIProfile {
@@ -29,11 +31,11 @@ export interface MuseumAIProfile {
 }
 
 export interface MuseumEvent {
-    id: string
+    id?: string
     title: string
-    description?: string
-    startDate: string
-    endDate?: string
+    description: string
+    dateRange: string
+    sourceUrl?: string
 }
 
 export interface Museum {
@@ -61,6 +63,37 @@ export interface Museum {
     events?: MuseumEvent[]
     ticketInfo?: TicketInfo
     googlePlaceId?: string
+    osmId?: string
+    shortDescription?: string
+    heroImage?: string
+    images?: Array<{
+        url: string
+        thumbnailUrl: string
+        title: string
+        sourceUrl: string
+        width?: number
+        height?: number
+    }>
+    wikipedia?: {
+        title: string
+        url: string
+        extract: string
+        thumbnailUrl?: string
+        wikidataId?: string
+    }
+    highlights?: string[]
+    galleries?: string[]
+    officialSource?: {
+        website?: string
+        bookingUrl?: string
+        eventsUrl?: string
+        lastVerifiedAt?: string
+    }
+    visitorInfo?: {
+        openingHours?: string[]
+        accessibility?: string[]
+        photographyRules?: string
+    }
 }
 
 // ─── Location Types ────────────────────────────────────
@@ -327,7 +360,9 @@ export interface PaymentVerifyResponse {
 }
 
 // ─── User Types ────────────────────────────────────────
-export type AppLanguage = 'en' | 'hi' | 'mr' | 'fr'
+import { SUPPORTED_LANGUAGE_CODES } from '../lib/languages'
+
+export type AppLanguage = typeof SUPPORTED_LANGUAGE_CODES[number]
 
 export interface UserPreferences {
     interests: string[]

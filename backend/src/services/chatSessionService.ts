@@ -27,6 +27,8 @@ export async function createSession(
     activeMuseumId?: string
 ): Promise<ChatSessionRow> {
     const id = uuidv4()
+    
+    // Attempt full insert with active_museum_id (requires migration 001)
     const { data, error } = await supabase
         .from('chat_sessions')
         .insert({
@@ -38,7 +40,25 @@ export async function createSession(
         .select()
         .single()
 
-    if (error) throw new Error(`Failed to create session: ${error.message}`)
+    if (error) {
+        // If the column doesn't exist yet (migration 001 not applied), retry without it
+        if (error.message?.includes('active_museum_id') || error.code === '42703') {
+            console.warn('[MUSE ChatSession] active_museum_id column missing — run migration 001. Retrying without it.')
+            const { data: data2, error: error2 } = await supabase
+                .from('chat_sessions')
+                .insert({
+                    id,
+                    user_id: userId ?? null,
+                    language,
+                })
+                .select()
+                .single()
+            if (error2) throw new Error(`Failed to create session: ${error2.message}`)
+            return data2 as ChatSessionRow
+        }
+        throw new Error(`Failed to create session: ${error.message}`)
+    }
+
     return data as ChatSessionRow
 }
 
@@ -58,13 +78,26 @@ export async function getSession(sessionId: string): Promise<ChatSessionRow | nu
 export async function getUserSessions(userId?: string, limit = 20): Promise<ChatSessionRow[]> {
     if (!userId) return []
 
-    const { data } = await supabase
+    const { data, error } = await supabase
         .from('chat_sessions')
         .select('*')
         .eq('user_id', userId)
         .order('updated_at', { ascending: false, nullsFirst: false })
         .order('created_at', { ascending: false })
         .limit(limit)
+
+    if (error) {
+        // Log the exact Supabase error for debugging — safe, no keys or tokens logged
+        console.error(
+            '[CHAT SESSIONS ERROR] Supabase query failed:',
+            '\n  message:', error.message,
+            '\n  code:', error.code,
+            '\n  details:', error.details,
+            '\n  hint:', error.hint
+        )
+        // Return empty list rather than crashing — sessions are a non-critical enhancement
+        return []
+    }
 
     return (data ?? []) as ChatSessionRow[]
 }
@@ -139,8 +172,20 @@ export async function updateSessionTitle(sessionId: string, title: string): Prom
  * a separate round-trip.
  */
 export async function updateSessionMuseum(sessionId: string, museumId: string): Promise<void> {
-    await supabase
+    const { error } = await supabase
         .from('chat_sessions')
         .update({ active_museum_id: museumId, updated_at: new Date().toISOString() })
         .eq('id', sessionId)
+
+    if (error) {
+        // Column may not exist yet if migration 001 hasn't been applied — fall back to timestamp-only update
+        if (error.message?.includes('active_museum_id') || error.code === '42703') {
+            console.warn('[MUSE ChatSession] active_museum_id column missing — run migration 001. Updating updated_at only.')
+            await supabase
+                .from('chat_sessions')
+                .update({ updated_at: new Date().toISOString() })
+                .eq('id', sessionId)
+        }
+        // Other errors are non-fatal — this is best-effort context persistence
+    }
 }

@@ -100,25 +100,40 @@ export async function planTripExtras(input: {
   try {
     const date = input.date ?? new Date().toISOString().split('T')[0]!
 
-    // Call MCP get_nearby_places tool
-    const nearbyPlacesRes = await mcpClient.callTool({
-      name: 'get_nearby_places',
-      arguments: {
-        latitude: input.lat,
-        longitude: input.lng,
-        radius_meters: 1000,
-      },
-    })
+    const timeoutMs = 8_000
+    const withTimeout = <T>(p: Promise<T>, name: string): Promise<T> =>
+      Promise.race([
+        p,
+        new Promise<T>((_, reject) =>
+          setTimeout(() => reject(new Error(`MCP tool "${name}" timed out after ${timeoutMs}ms`)), timeoutMs)
+        ),
+      ])
 
-    // Call MCP get_weather_forecast tool
-    const weatherRes = await mcpClient.callTool({
-      name: 'get_weather_forecast',
-      arguments: {
-        latitude: input.lat,
-        longitude: input.lng,
-        date,
-      },
-    })
+    // Call MCP get_nearby_places tool with timeout
+    const nearbyPlacesRes: any = await withTimeout(
+      mcpClient.callTool({
+        name: 'get_nearby_places',
+        arguments: {
+          latitude: input.lat,
+          longitude: input.lng,
+          radius_meters: 1000,
+        },
+      }),
+      'get_nearby_places'
+    )
+
+    // Call MCP get_weather_forecast tool with timeout
+    const weatherRes: any = await withTimeout(
+      mcpClient.callTool({
+        name: 'get_weather_forecast',
+        arguments: {
+          latitude: input.lat,
+          longitude: input.lng,
+          date,
+        },
+      }),
+      'get_weather_forecast'
+    )
 
     let rawPlaces: Array<{
       name: string

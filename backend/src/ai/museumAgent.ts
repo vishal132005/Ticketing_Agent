@@ -3,10 +3,11 @@ import {
     type FunctionCall,
     type Part,
 } from '@google/generative-ai'
-import { createMuseumAgent, buildGeminiHistory, GEMINI_MODELS, type AgentRuntimeContext } from './geminiClient'
+import { createMuseumAgent, buildGeminiHistory, type AgentRuntimeContext } from './geminiClient'
 import { executeTool, ToolContext } from './toolExecutor'
 import type { Museum } from '../utils/normalizeMuseum'
 import type { RuntimeDateContext } from '../utils/dateResolver'
+import { SUPPORTED_LANGUAGES } from '../utils/languages'
 
 export interface AgentInput {
     message: string
@@ -31,34 +32,24 @@ const MAX_TOOL_ROUNDS = 5 // Prevent infinite loops
 const MAX_RETRIES = 3
 
 export async function runMuseAgent(input: AgentInput): Promise<AgentOutput> {
-    let lastError: Error | null = null
-
-    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
-        try {
-            return await runWithModel(input, 0)
-        } catch (err) {
-            const e = err as Error & { status?: number }
-            const msg = e.message ?? ''
-            const isRateLimit = msg.includes('429') || msg.includes('Too Many Requests') || msg.includes('Quota exceeded')
-            const isTransient = msg.includes('503') || msg.includes('503 Service Unavailable')
-
-            if ((isRateLimit || isTransient) && attempt < MAX_RETRIES - 1) {
-                const waitMs = (attempt + 1) * 2000
-                console.warn(`[MUSE Agent] Gemini rate limit/transient error on attempt ${attempt + 1}, retrying in ${waitMs}ms...`)
-                await new Promise(resolve => setTimeout(resolve, waitMs))
-                lastError = e
-                continue
+    try {
+        return await runWithModel(input, 0)
+    } catch (err: any) {
+        console.error('[MUSE Agent] Request failed (after manager retries):', err?.message)
+        
+        // Return graceful degradation if all keys/quotas are exhausted
+        if (err?.message === 'AI_QUOTA_EXHAUSTED' || err?.message === 'AI_SERVICE_UNAVAILABLE') {
+            return {
+                message: "MUSE AI is temporarily unavailable. Please try again in a moment.",
+                language: input.language,
             }
-            lastError = e
-            break
         }
-    }
-
-    // Return graceful degradation
-    console.error('[MUSE Agent] Request failed after retries:', lastError?.message)
-    return {
-        message: "I'm experiencing a brief rate limit. Please try your request again in a moment.",
-        language: input.language,
+        
+        // Return generic fallback for other unhandled model errors
+        return {
+            message: "I'm experiencing technical difficulties. Please try your request again.",
+            language: input.language,
+        }
     }
 }
 
@@ -70,6 +61,8 @@ async function runWithModel(input: AgentInput, modelIdx: number): Promise<AgentO
         timezone: input.context.runtimeDateContext?.timezone,
         locale: input.context.runtimeDateContext?.locale,
         activeMuseum: input.context.activeMuseum,
+        languageCode: input.language,
+        languageName: SUPPORTED_LANGUAGES.find(l => l.code === input.language)?.englishName || 'English',
     }
     const model = createMuseumAgent(modelIdx, runtimeCtx)
     const history: Content[] = buildGeminiHistory(input.history)
@@ -114,11 +107,21 @@ async function runWithModel(input: AgentInput, modelIdx: number): Promise<AgentO
             break
         }
 
-        // Execute all tool calls
+        // Execute all tool calls with bounded timeout (8s max per tool)
+        const toolTimeoutMs = 8_000
         const toolResultParts: Part[] = await Promise.all(
             functionCalls.map(async (fc) => {
+                const toolStart = Date.now()
                 try {
-                    const result = await executeTool(fc.name, fc.args as Record<string, unknown>, input.context)
+                    console.log(`[TOOL] ${fc.name} start`)
+                    const result = await Promise.race([
+                        executeTool(fc.name, fc.args as Record<string, unknown>, { ...input.context, userMessage: input.message }),
+                        new Promise((_, reject) =>
+                            setTimeout(() => reject(new Error(`Tool ${fc.name} timed out after ${toolTimeoutMs}ms`)), toolTimeoutMs)
+                        )
+                    ])
+                    const elapsed = Date.now() - toolStart
+                    console.log(`[TOOL] ${fc.name} end +${elapsed}ms`)
                     toolCallLog.push({ name: fc.name, status: 'done', result })
                     return {
                         functionResponse: {
@@ -127,8 +130,9 @@ async function runWithModel(input: AgentInput, modelIdx: number): Promise<AgentO
                         },
                     } as Part
                 } catch (err) {
+                    const elapsed = Date.now() - toolStart
                     const errorMsg = err instanceof Error ? err.message : 'Tool execution failed'
-                    console.error(`[MUSE Tool Error] ${fc.name}:`, err)
+                    console.warn(`[TOOL] ${fc.name} failed (+${elapsed}ms): ${errorMsg}`)
                     toolCallLog.push({ name: fc.name, status: 'error' })
                     return {
                         functionResponse: {

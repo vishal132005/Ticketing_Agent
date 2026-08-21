@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase'
 import type { UserProfile, AppLanguage } from '@/types'
 import type { Session, User } from '@supabase/supabase-js'
 import { getOAuthRedirectUrl, storeReturnToPath, consumeReturnToPath } from '@/utils/authRedirect'
+import i18n from '@/i18n'
 
 // ─── Context Types ─────────────────────────────────────
 interface AuthContextValue {
@@ -72,7 +73,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     preferredLanguage: (data.preferred_language as AppLanguage) ?? 'en',
                 })
                 const lang = data.preferred_language as AppLanguage
-                if (lang) localStorage.setItem('muse_language', lang)
+                if (lang) {
+                    localStorage.setItem('muse_language', lang)
+                    if (i18n.language !== lang) {
+                        i18n.changeLanguage(lang)
+                    }
+                }
             }
         } catch (err) {
             console.warn('[MUSE] Could not fetch profile:', err)

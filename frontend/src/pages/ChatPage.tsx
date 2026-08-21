@@ -698,11 +698,12 @@ export default function ChatPage() {
     const navigate = useNavigate()
     const [searchParams, setSearchParams] = useSearchParams()
     const { currentLocation } = useLocationCtx()
-    const { user, openAuthModal } = useAuth()
+    const { user, openAuthModal, isLoading: authLoading } = useAuth()
     const queryClient = useQueryClient()
 
     const urlMuseumId = searchParams.get('museumId') || undefined
     const urlSessionId = searchParams.get('session') || undefined
+    const urlQuery = searchParams.get('q') || undefined
 
     const [activeMuseum, setActiveMuseum] = useState<Museum | null>(null)
     const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -720,13 +721,16 @@ export default function ChatPage() {
     const textareaRef = useRef<HTMLTextAreaElement>(null)
     // Prevents session from being loaded multiple times on re-render
     const sessionInitialized = useRef(false)
+    // Prevents q from being sent multiple times
+    const queryProcessed = useRef(false)
 
     // ── Fetch history sessions (TanStack Query) ──────────
     const { data: sessions = [], isLoading: sessionsLoading } = useQuery<ChatSession[]>({
         queryKey: ['chat-sessions'],
         queryFn: () => chatService.getSessions(),
-        enabled: !!user, // Only fetch when logged in
+        enabled: !authLoading && !!user, // Don't fetch during auth loading or when logged out
         staleTime: 30_000,
+        retry: 1, // At most 1 retry to avoid request storms on backend failures
     })
 
     // ── Load active museum from URL ──────────────────────
@@ -783,6 +787,23 @@ export default function ChatPage() {
             loadSession(urlSessionId)
         }
     }, [urlSessionId, loadSession])
+
+    // ── Process ?q=... from URL (auto-send) ──────────────
+    useEffect(() => {
+        if (queryProcessed.current || !urlQuery || sessionLoading || sessionsLoading) return
+        queryProcessed.current = true
+        
+        // Remove 'q' from the URL to prevent re-sending on refresh
+        setSearchParams(params => {
+            params.delete('q')
+            return params
+        }, { replace: true })
+        
+        // Slightly delay sending to let React state settle if it's a new chat
+        setTimeout(() => {
+            sendMessage(urlQuery)
+        }, 100)
+    }, [urlQuery, sessionLoading, sessionsLoading])
 
     // ── Auto scroll ─────────────────────────────────────
     const handleScroll = () => {

@@ -37,11 +37,22 @@ export interface Museum {
     source: 'google_places' | 'osm' | 'supabase' | 'combined'
     googlePlaceId?: string
     osmId?: string
+    shortDescription?: string
+    heroImage?: string
+    images?: Array<{
+        url: string
+        thumbnailUrl: string
+        title: string
+        sourceUrl: string
+        width?: number
+        height?: number
+    }>
     wikipedia?: {
         title: string
         url: string
         extract: string
         thumbnailUrl?: string
+        wikidataId?: string
     }
     ticketInfo?: {
         adult?: number
@@ -50,6 +61,22 @@ export interface Museum {
         currency?: string
         freeEntry?: boolean
         bookingUrl?: string
+        partner?: boolean
+        ticketTypes?: Array<{ name: string; price: number }>
+    }
+    highlights?: string[]
+    galleries?: string[]
+    events?: Array<{ title: string; dateRange: string; description: string; sourceUrl?: string }>
+    officialSource?: {
+        website?: string
+        bookingUrl?: string
+        eventsUrl?: string
+        lastVerifiedAt?: string
+    }
+    visitorInfo?: {
+        openingHours?: string[]
+        accessibility?: string[]
+        photographyRules?: string
     }
 }
 

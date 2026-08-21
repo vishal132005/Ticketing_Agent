@@ -132,7 +132,7 @@ export function normalizeOsmMuseum(
     const coords = extractCoords(el)
     if (!coords) return null  // can't use a museum without coordinates
 
-    const tags = el.tags
+    const tags = el.tags || {}
     const name = tags['name'] ?? tags['name:en'] ?? tags['int_name']
     if (!name) return null  // unnamed objects are not useful
 

@@ -1,4 +1,5 @@
-import { Suspense, lazy } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { AnimatePresence } from 'framer-motion'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -6,6 +7,25 @@ import { AuthProvider } from '@/contexts/AuthContext'
 import { LocationProvider } from '@/contexts/LocationContext'
 import Navbar from '@/components/layout/Navbar'
 import AuthModalRoot from '@/components/auth/AuthModalRoot'
+import { SUPPORTED_LANGUAGES } from '@/lib/languages'
+
+// ─── Language Manager ──────────────────────────────────
+function LanguageManager() {
+    const { i18n } = useTranslation()
+
+    useEffect(() => {
+        const langDef = SUPPORTED_LANGUAGES.find(l => l.code === i18n.language)
+        if (langDef) {
+            document.documentElement.dir = langDef.dir
+            document.documentElement.lang = langDef.code
+        } else {
+            document.documentElement.dir = 'ltr'
+            document.documentElement.lang = 'en'
+        }
+    }, [i18n.language])
+
+    return null
+}
 
 // ─── Lazy-loaded pages ─────────────────────────────────
 const HomePage = lazy(() => import('@/pages/HomePage'))
@@ -78,6 +98,7 @@ export default function App() {
             <AuthProvider>
                 <LocationProvider>
                     <BrowserRouter>
+                        <LanguageManager />
                         <Navbar />
                         {/* Auth modal — mounted at root so it's accessible everywhere */}
                         <AuthModalRoot />

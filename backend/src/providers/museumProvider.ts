@@ -30,7 +30,12 @@ export interface MuseumDataProvider {
      * Retrieve a single museum by its stable provider-specific ID.
      * OSM IDs look like: osm:node:123  osm:way:456  osm:relation:789
      */
-    getDetails(id: string): Promise<Museum>
+    getDetails(id: string, skipEnrichment?: boolean): Promise<Museum>
+    
+    /**
+     * Retrieve a cached museum by ID without doing any network calls.
+     */
+    getCachedDetail?(id: string): Museum | undefined
 }
 
 export type { Museum }

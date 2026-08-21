@@ -10,33 +10,35 @@ import { env } from '../config/env'
 import type { MuseumDataProvider } from './museumProvider'
 import type { Museum } from '../utils/normalizeMuseum'
 import { normalizeOsmMuseum, haversineMeters, type OsmElement } from '../utils/normalizeOsmMuseum'
-import { getMuseumEnrichment } from '../services/museumEnrichmentService'
-import { mergeWithEnrichment } from '../utils/normalizeMuseum'
+import { enrichMuseum } from '../services/museumEnrichmentService'
 import { SimpleCache, roundCoord } from '../utils/simpleCache'
-import { enrichMuseumWithWikipedia } from './wikipediaProvider'
+import { mapConcurrent } from '../utils/concurrency'
 
 const OVERPASS_URL = env.overpassApiUrl
 const USER_AGENT = 'MUSE-SIH2026/1.0 (museum-ticketing-platform)'
-const TIMEOUT_MS = 30_000
+const TIMEOUT_MS = 8_000
 const MAX_LIMIT = 30
 
 // Public Overpass API mirrors — tried in order on 429/503/504
-// Primary: overpass-api.de  |  Fallbacks: kumi.systems, overpass.private.coffee
+// Primary: overpass-api.de | Fallbacks: lz4, z, kumi.systems, overpass.private.coffee
 const OVERPASS_ENDPOINTS = [
     OVERPASS_URL,
+    'https://lz4.overpass-api.de/api/interpreter',
+    'https://z.overpass-api.de/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
     'https://overpass.private.coffee/api/interpreter',
 ]
 
-// 10-minute in-memory cache — keeps public OSM servers happy
+// 10-minute in-memory cache for searches
 const nearbyCache = new SimpleCache<Museum[]>(10)
 const searchCache = new SimpleCache<Museum[]>(10)
-const detailCache = new SimpleCache<Museum>(10)
+// 24-hour cache for details to prevent constant enrichment during chat
+const detailCache = new SimpleCache<Museum>(24 * 60)
 
 // ─── Overpass QL builders ─────────────────────────────
 
 function nearbyQuery(lat: number, lng: number, radiusMeters: number): string {
-    return `[out:json][timeout:25];
+    return `[out:json][timeout:15];
 (
   node["tourism"="museum"](around:${radiusMeters},${lat},${lng});
   way["tourism"="museum"](around:${radiusMeters},${lat},${lng});
@@ -58,46 +60,44 @@ interface OverpassResponse {
 }
 
 async function fetchOverpass(query: string): Promise<OsmElement[]> {
-    let lastError: Error | null = null
-
-    for (const endpoint of OVERPASS_ENDPOINTS) {
-        try {
-            const res = await axios.post<OverpassResponse>(
-                endpoint,
-                `data=${encodeURIComponent(query)}`,
-                {
-                    headers: {
-                        'Content-Type': 'application/x-www-form-urlencoded',
-                        'User-Agent': USER_AGENT,
-                    },
-                    timeout: TIMEOUT_MS,
-                }
-            )
-            if (endpoint !== OVERPASS_URL) {
-                console.log(`[MUSE Overpass] Used fallback endpoint: ${endpoint}`)
+    // Fire up to 3 endpoints concurrently. This prevents the cumulative 60s timeout 
+    // that causes the frontend proxy to return 500 when all public Overpass instances are slow.
+    const concurrentEndpoints = OVERPASS_ENDPOINTS.slice(0, 3)
+    
+    const fetchPromises = concurrentEndpoints.map(async (endpoint) => {
+        const res = await axios.post<OverpassResponse>(
+            endpoint,
+            `data=${encodeURIComponent(query)}`,
+            {
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'User-Agent': USER_AGENT,
+                },
+                timeout: TIMEOUT_MS, // 12 seconds max per request
             }
-            return res.data.elements ?? []
-        } catch (err) {
-            const axErr = err as AxiosError
-            const status = axErr.response?.status
-            console.error(`[MUSE Overpass] ${endpoint} failed: ${axErr.message} — HTTP ${status ?? 'no-response'}`)
-
-            // Only retry on server-side transient errors (429, 503, 504)
-            // For 400 Bad Request (malformed QL) — don't retry, fail immediately
-            if (status === 400 || status === 401 || status === 403) {
-                const e = new Error('OPENSTREETMAP_PROVIDER_UNAVAILABLE') as Error & { statusCode?: number }
-                e.statusCode = status
-                throw e
-            }
-            lastError = err as Error
+        )
+        if (endpoint !== OVERPASS_URL) {
+            console.log(`[MUSE Overpass] Used fallback endpoint: ${endpoint}`)
         }
-    }
+        return res.data.elements ?? []
+    })
 
-    // All endpoints failed
-    console.error('[MUSE Overpass] All endpoints failed. Last error:', lastError?.message)
-    const e = new Error('OPENSTREETMAP_PROVIDER_UNAVAILABLE') as Error & { statusCode?: number }
-    e.statusCode = 503
-    throw e
+    try {
+        // Promise.any resolves as soon as ANY endpoint succeeds.
+        // It rejects only if ALL endpoints fail.
+        return await Promise.any(fetchPromises)
+    } catch (aggregateErr) {
+        console.error('[MUSE Overpass] All selected endpoints failed.')
+        if (aggregateErr instanceof AggregateError) {
+            for (const err of aggregateErr.errors) {
+                const axErr = err as AxiosError
+                console.error(`  - Failed: ${axErr.message} (HTTP ${axErr.response?.status ?? 'no-response'})`)
+            }
+        }
+        const e = new Error('OPENSTREETMAP_PROVIDER_UNAVAILABLE') as Error & { statusCode?: number }
+        e.statusCode = 503
+        throw e
+    }
 }
 
 // ─── Post-processing helpers ──────────────────────────
@@ -105,61 +105,56 @@ async function fetchOverpass(query: string): Promise<OsmElement[]> {
 /** Sort by distance, cap at limit, enrich from Supabase + Wikipedia */
 async function processElements(
     elements: OsmElement[],
-    userLat: number,
-    userLng: number,
+    userLat: number | undefined,
+    userLng: number | undefined,
     limit: number
 ): Promise<Museum[]> {
+    const normStart = Date.now()
     const museums: Array<Museum & { _dist: number }> = []
 
     for (const el of elements) {
-        const museum = normalizeOsmMuseum(el, userLat, userLng)
-        if (!museum) continue
-        museums.push({ ...museum, _dist: museum.distanceMeters ?? Infinity })
+        try {
+            const museum = normalizeOsmMuseum(el, userLat, userLng)
+            if (!museum) continue
+            museums.push({ ...museum, _dist: museum.distanceMeters ?? Infinity })
+        } catch (normErr) {
+            console.warn('[MUSE Overpass] Failed to normalize OSM element:', el?.id, (normErr as Error).message)
+        }
     }
 
     // Sort closest first, cap at limit
     museums.sort((a, b) => a._dist - b._dist)
     const sliced = museums.slice(0, Math.min(limit, MAX_LIMIT))
+    console.log(`[NORMALIZATION]\ndurationMs=${Date.now() - normStart}`)
 
-    // Enrich from Supabase + Wikipedia (both non-fatal)
-    return Promise.all(
-        sliced.map(async ({ _dist: _, ...museum }) => {
-            let enriched: Museum = museum
-
-            // 1. Supabase enrichment (ticket prices, curated description)
-            try {
-                const supabaseEnrichment = await getMuseumEnrichment(museum.id)
-                if (supabaseEnrichment) enriched = mergeWithEnrichment(enriched, supabaseEnrichment)
-            } catch {
-                // Non-fatal
-            }
-
-            // 2. Wikipedia enrichment (description + image fallback)
-            try {
-                const wiki = await enrichMuseumWithWikipedia(
-                    museum.name,
-                    museum.location.city,
-                    museum.location.country
-                )
-                if (wiki) {
-                    enriched = {
-                        ...enriched,
-                        // Use Wikipedia description only if OSM + Supabase have none
-                        description: enriched.description ?? wiki.extract,
-                        // Use Wikipedia thumbnail only if OSM has no photos
-                        photos: enriched.photos.length > 0
-                            ? enriched.photos
-                            : wiki.thumbnailUrl ? [wiki.thumbnailUrl] : [],
-                        wikipedia: wiki,
-                    }
-                }
-            } catch {
-                // Non-fatal — Wikipedia enrichment is optional
-            }
-
-            return enriched
-        })
-    )
+    const enrichStart = Date.now()
+    // Enrich with Wikipedia, Commons, and Supabase in parallel (concurrency 4)
+    // Non-critical: an enrichment error for one museum must never crash the search
+    
+    const MAX_GLOBAL_ENRICHMENT_MS = 5000;
+    
+    const enrichPromise = mapConcurrent(sliced, 4, async (museum) => {
+        try {
+            // We mutate the museum object in place inside enrichMuseum
+            await enrichMuseum(museum)
+        } catch (enrichErr) {
+            console.warn(`[MUSE Enrichment] Enrichment failed for "${museum.name}", returning base record:`, (enrichErr as Error).message)
+        }
+    });
+    
+    await Promise.race([
+        enrichPromise,
+        new Promise<void>(resolve => setTimeout(() => {
+            console.warn(`[MUSE Enrichment] Global hard timeout of ${MAX_GLOBAL_ENRICHMENT_MS}ms reached for batch of ${sliced.length} museums. Returning whatever is available.`);
+            resolve();
+        }, MAX_GLOBAL_ENRICHMENT_MS))
+    ]);
+    
+    // Strip the internal _dist property before returning to frontend
+    const finalMuseums = sliced.map(({ _dist: _, ...m }) => m);
+    
+    console.log(`[ENRICHMENT]\nmuseumCount=${sliced.length}\ndurationMs=${Date.now() - enrichStart}`)
+    return finalMuseums
 }
 
 // ─── Provider implementation ──────────────────────────
@@ -209,17 +204,20 @@ export const overpassMuseumProvider: MuseumDataProvider = {
                 return [] // Controller returns {museums:[], searchScope:'location_required'}
             }
 
+            const nomStart = Date.now()
             const { nominatimGeocode } = await import('./nominatimGeocodingProvider')
             console.log(`[MUSE Overpass] Geocoding geographic hint: "${geoHint}" (from query: "${query}")`)
-            let geoResults
+            let geoResults: any[] = []
             try {
                 geoResults = await nominatimGeocode(geoHint)
+                console.log(`[NOMINATIM]\ndurationMs=${Date.now() - nomStart}`)
             } catch (geoErr) {
-                console.error(`[OSM SEARCH ERROR] Nominatim failed for hint "${geoHint}":`, (geoErr as Error).message)
-                throw geoErr
+                console.warn(`[OSM SEARCH] Nominatim geocode failed for hint "${geoHint}":`, (geoErr as Error).message)
+                // Geocoding failure should gracefully return empty results rather than throwing 502/503
+                return []
             }
 
-            if (geoResults.length === 0) {
+            if (!geoResults || geoResults.length === 0) {
                 console.warn(`[OSM SEARCH] No geocode result for hint "${geoHint}" from query "${query}"`)
                 return []
             }
@@ -232,9 +230,11 @@ export const overpassMuseumProvider: MuseumDataProvider = {
         const radius = 15_000
         console.log(`[MUSE Overpass] Text search "${query}" around lat=${searchLat} lng=${searchLng} r=${radius}`)
 
+        const opStart = Date.now()
         let elements: OsmElement[]
         try {
-            elements = await fetchOverpass(nearbyQuery(searchLat, searchLng, radius))
+            elements = await fetchOverpass(nearbyQuery(searchLat!, searchLng!, radius))
+            console.log(`[OVERPASS]\ndurationMs=${Date.now() - opStart}`)
         } catch (overpassErr) {
             const e = overpassErr as Error & { statusCode?: number }
             console.error(
@@ -245,29 +245,42 @@ export const overpassMuseumProvider: MuseumDataProvider = {
             throw overpassErr
         }
 
-        // Filter by name match only if query has a specific name fragment
+        // If the query contains non-generic keywords, boost name matches to the top
         const lowerQuery = query.toLowerCase()
         const nameWords = lowerQuery
             .replace(/\bmuseums?\b/gi, '')
             .replace(/\bin\b/gi, '')
+            .replace(/\bnear\b/gi, '')
             .split(/\s+/)
             .filter(w => w.length > 3)
 
-        const filtered = nameWords.length > 0
-            ? elements.filter(el => {
-                const name = (el.tags['name'] ?? '').toLowerCase()
-                return name.length > 0 && nameWords.some(word => name.includes(word))
-            })
-            : elements
+        let source = elements
+        if (nameWords.length > 0) {
+            const matches: OsmElement[] = []
+            const others: OsmElement[] = []
+            for (const el of elements) {
+                const name = (el.tags?.['name'] ?? el.tags?.['name:en'] ?? '').toLowerCase()
+                if (name.length > 0 && nameWords.some(word => name.includes(word))) {
+                    matches.push(el)
+                } else {
+                    others.push(el)
+                }
+            }
+            // If specific matching museums exist, list them first followed by other museums in the city
+            source = matches.length > 0 ? [...matches, ...others] : elements
+        }
 
-        const source = filtered.length > 0 ? filtered : elements
         const museums = await processElements(source, searchLat, searchLng, limit)
 
         searchCache.set(cacheKey, museums)
         return museums
     },
 
-    async getDetails(id: string): Promise<Museum> {
+    getCachedDetail(id: string): Museum | undefined {
+        return detailCache.get(id)
+    },
+
+    async getDetails(id: string, skipEnrichment = false): Promise<Museum> {
         const cached = detailCache.get(id)
         if (cached) {
             console.log('[MUSE Overpass] Cache HIT (detail):', id)
@@ -305,29 +318,14 @@ export const overpassMuseumProvider: MuseumDataProvider = {
             throw e
         }
 
-        // Enrich from Supabase
-        const enrichment = await getMuseumEnrichment(id)
-        let enriched = mergeWithEnrichment(museum, enrichment)
-
-        // Enrich from Wikipedia (non-fatal)
-        try {
-            const wiki = await enrichMuseumWithWikipedia(
-                museum.name,
-                museum.location.city,
-                museum.location.country
-            )
-            if (wiki) {
-                enriched = {
-                    ...enriched,
-                    description: enriched.description ?? wiki.extract,
-                    photos: enriched.photos.length > 0
-                        ? enriched.photos
-                        : wiki.thumbnailUrl ? [wiki.thumbnailUrl] : [],
-                    wikipedia: wiki,
-                }
+        // Enrich using the master orchestrator if not skipped
+        let enriched = museum
+        if (!skipEnrichment) {
+            try {
+                enriched = await enrichMuseum(museum)
+            } catch (enrichErr) {
+                console.warn(`[MUSE Enrichment] Enrichment failed for detail "${id}":`, (enrichErr as Error).message)
             }
-        } catch {
-            // Non-fatal
         }
 
         detailCache.set(id, enriched)

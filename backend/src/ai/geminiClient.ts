@@ -12,8 +12,7 @@ import {
     type Part,
 } from '@google/generative-ai'
 import { env } from '../config/env'
-
-const genAI = new GoogleGenerativeAI(env.googleGeminiApiKey)
+import { keyManager } from './geminiKeyManager'
 
 import type { Museum } from '../utils/normalizeMuseum'
 import { getRuntimeDateContext, resolveDatePhrase } from '../utils/dateResolver'
@@ -25,6 +24,8 @@ export interface AgentRuntimeContext {
     timezone?: string          // "Asia/Kolkata"
     locale?: string            // "en-IN"
     activeMuseum?: Museum | null
+    languageCode?: string
+    languageName?: string
 }
 
 export function buildSystemPrompt(ctx?: AgentRuntimeContext): string {
@@ -85,14 +86,13 @@ CRITICAL ACTIVE MUSEUM RULES:
     }
 
     prompt += `
-Language rules:
-- Detect the language of the user's message automatically
-- Respond in the EXACT SAME language as the user
-- Supported languages: English, Hindi (हिंदी), Marathi (मराठी), French (Français)
-- If the user switches languages mid-conversation, switch with them immediately
-- NEVER mix languages in a single response
-- In Hindi: use respectful but friendly tone ("नमस्ते! मैं आपकी कैसे सहायता कर सकता हूँ?")
-- In Marathi: use natural Marathi ("नमस्कार! मी तुम्हाला कशी मदत करू शकेन?")
+Language Rules (CRITICAL):
+1. The user's explicitly selected language is "${ctx?.languageName || 'English'}" (${ctx?.languageCode || 'en'}). THIS IS AUTHORITATIVE.
+2. You MUST respond entirely in the selected MUSE language (${ctx?.languageName || 'English'}).
+3. If the user writes in a different language temporarily, or mixes languages (e.g., Hindi written in English script), understand their input but STILL RESPOND in the selected MUSE language (${ctx?.languageName || 'English'}), unless they explicitly ask you to switch.
+4. PRESERVE IDENTIFIERS: Never translate museum names, proper nouns, ticket IDs, or booking references (e.g. "MUSE-AB82F", "TKT-92821").
+5. Format numbers and dates appropriately for the selected locale where practical.
+6. Never mix languages in your response. Keep it unified and grammatically natural.
 
 Informational Inquiries & FAQ Routing:
 - Informational queries (opening hours, accessibility, parking, directions, running exhibitions) must be answered directly with accurate factual information.
@@ -287,7 +287,7 @@ export const MUSE_TOOLS: FunctionDeclaration[] = [
     },
     {
         name: 'get_user_bookings',
-        description: 'Retrieve the user\'s booking history.',
+        description: 'Retrieve the user\'s booking history. ONLY call this if the user explicitly asks about their bookings, tickets, or past visits. DO NOT call this for general chat, greetings, or museum inquiries.',
         parameters: {
             type: SchemaType.OBJECT,
             properties: {
@@ -299,35 +299,42 @@ export const MUSE_TOOLS: FunctionDeclaration[] = [
 ]
 
 // ─── Model Factory ─────────────────────────────────────
-const GEMINI_MODELS = ['gemini-3.6-flash']
-
+// Uses authoritative GEMINI_MODEL configuration from env
 export function createMuseumAgent(modelIndex = 0, runtimeCtx?: AgentRuntimeContext) {
-    const model = GEMINI_MODELS[modelIndex] ?? 'gemini-1.5-flash'
+    const modelName = env.geminiModel
     const prompt = buildSystemPrompt(runtimeCtx)
-    return genAI.getGenerativeModel(
-        {
-            model,
-            systemInstruction: prompt,
-            tools: [{ functionDeclarations: MUSE_TOOLS }],
-            generationConfig: {
-                maxOutputTokens: 2048,
-                temperature: 0.7,
-            },
-            safetySettings: [
-                { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE },
-                { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE },
-            ],
-        },
-        { apiVersion: 'v1beta' }
-    )
-}
 
-export { GEMINI_MODELS }
+    // Instead of returning a hardcoded GenerativeModel, we return a wrapped object
+    // that implements generateContent by passing it through the keyManager failover.
+    return {
+        generateContent: async (request: any) => {
+            return keyManager.executeWithGeminiFailover(async (genAI) => {
+                const model = genAI.getGenerativeModel(
+                    {
+                        model: modelName,
+                        systemInstruction: prompt,
+                        tools: [{ functionDeclarations: MUSE_TOOLS }],
+                        generationConfig: {
+                            maxOutputTokens: 2048,
+                            temperature: 0.7,
+                        },
+                        safetySettings: [
+                            { category: HarmCategory.HARM_CATEGORY_HARASSMENT, threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE },
+                            { category: HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold: HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE },
+                        ],
+                    },
+                    { apiVersion: 'v1beta', timeout: 15_000 }
+                )
+                return model.generateContent(request)
+            })
+        }
+    }
+}
 
 // ─── Conversation History Utilities ────────────────────
 export function buildGeminiHistory(messages: Array<{ role: string; content: string }>): Content[] {
     return messages
-        // gemini-3.6-flash only accepts 'user' and 'model' roles in history
+        // Gemini only accepts 'user' and 'model' roles in history
         // Exclude any stored 'function' or 'tool' role messages
         .filter(msg => msg.role === 'user' || msg.role === 'assistant' || msg.role === 'model')
         .map(msg => ({

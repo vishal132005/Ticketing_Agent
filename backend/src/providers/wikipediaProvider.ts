@@ -11,7 +11,7 @@ import axios from 'axios'
 import { SimpleCache } from '../utils/simpleCache'
 
 const WIKI_API = 'https://en.wikipedia.org/w/api.php'
-const TIMEOUT_MS = 8_000
+const TIMEOUT_MS = 5_000
 const USER_AGENT = 'MUSE-SIH2026/1.0 (github.com/muse-sih2026; museum-ticketing-platform)'
 
 // ─── Cache — 60 minute TTL per Wikipedia article ─────────────────────────────
@@ -22,6 +22,7 @@ export interface WikipediaResult {
     url: string
     extract: string      // Short plain-text extract (no HTML)
     thumbnailUrl?: string
+    wikidataId?: string
 }
 
 // ─── MediaWiki API response types ────────────────────────────────────────────
@@ -45,6 +46,7 @@ interface MwPageInfo {
     canonicalurl?: string
     thumbnail?: { source: string; width: number; height: number }
     pageimage?: string
+    pageprops?: { wikibase_item?: string }
 }
 
 interface MwQueryResponse {
@@ -94,24 +96,42 @@ async function searchWikipedia(query: string): Promise<number | null> {
     const museumKeywords = ['museum', 'gallery', 'centre', 'center', 'institute', 'sangrahalaya',
         'heritage', 'archive', 'collection', 'memorial', 'house', 'palace', 'fort', 'archaeological']
 
+    let bestMatchId: number | null = null
+    let bestScore = 0
+
     for (const r of results) {
         const titleLower = r.title.toLowerCase()
         const snippetLower = r.snippet.toLowerCase()
 
-        // A result is relevant if its title or snippet contains museum-related keywords
-        // OR if enough query words appear in the title
-        const hasMuseumKeyword = museumKeywords.some(k => titleLower.includes(k) || snippetLower.includes(k))
+        let score = 0
+        
+        // Exact or near-exact title match is best
         const titleMatchScore = queryWords.filter(w => titleLower.includes(w)).length
         const titleMatchRatio = queryWords.length > 0 ? titleMatchScore / queryWords.length : 0
+        
+        if (titleMatchRatio >= 0.8) score += 50
+        else if (titleMatchRatio >= 0.5) score += 20
 
-        if (hasMuseumKeyword || titleMatchRatio >= 0.5) {
-            return r.pageid
+        // Snippet matches words
+        const snippetMatchScore = queryWords.filter(w => snippetLower.includes(w)).length
+        if (snippetMatchScore > 0) {
+            score += snippetMatchScore * 2
+        }
+
+        // Museum keyword bonus
+        const hasMuseumKeyword = museumKeywords.some(k => titleLower.includes(k) || snippetLower.includes(k))
+        if (hasMuseumKeyword) score += 10
+
+        if (score > bestScore && score >= 20) { // Require at least 20 points (e.g. good title match)
+            bestScore = score
+            bestMatchId = r.pageid
         }
     }
 
-    // If nothing matched our filters, weak confidence — return null
-    console.log(`[MUSE Wikipedia] No confident match for query: "${query}"`)
-    return null
+    if (!bestMatchId) {
+        console.log(`[MUSE Wikipedia] No confident match for query: "${query}"`)
+    }
+    return bestMatchId
 }
 
 /**
@@ -122,13 +142,14 @@ async function fetchPageDetails(pageId: number): Promise<WikipediaResult | null>
         params: {
             action: 'query',
             pageids: pageId,
-            prop: 'extracts|pageimages|info',
+            prop: 'extracts|pageimages|info|pageprops',
             exintro: true,          // Only introductory text
             explaintext: true,      // Plain text, no HTML
             exsentences: 5,         // Max 5 sentences
             piprop: 'thumbnail',
             pithumbsize: 800,
             inprop: 'url',          // Canonical URL
+            ppprop: 'wikibase_item', // Wikidata ID
             format: 'json',
             origin: '*',
         },
@@ -148,6 +169,7 @@ async function fetchPageDetails(pageId: number): Promise<WikipediaResult | null>
         url: page.canonicalurl ?? `https://en.wikipedia.org/wiki/${encodeURIComponent(page.title)}`,
         extract,
         thumbnailUrl: page.thumbnail?.source,
+        wikidataId: page.pageprops?.wikibase_item,
     }
 }
 

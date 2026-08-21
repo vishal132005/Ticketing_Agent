@@ -49,6 +49,7 @@ export async function calculateRoute(req: RouteRequest): Promise<RouteResult | n
             'X-Goog-Api-Key': env.googleMapsApiKey,
             'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline',
         },
+        timeout: 8000,
     })
 
     const route = res.data.routes?.[0]

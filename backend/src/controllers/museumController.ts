@@ -38,6 +38,8 @@ export async function getNearbyMuseums(req: Request, res: Response, next: NextFu
 }
 
 export async function searchMuseums(req: Request, res: Response, next: NextFunction) {
+    const startMs = Date.now()
+    console.log(`\n[MUSEUM SEARCH START]\nquery=${req.query['q'] ?? 'unknown'}`)
     try {
         const { q, lat, lng, limit } = (res.locals['query'] ?? searchQuerySchema.parse(req.query)) as z.infer<typeof searchQuerySchema>
 
@@ -49,13 +51,17 @@ export async function searchMuseums(req: Request, res: Response, next: NextFunct
         const broadTerms = ['india', 'world', 'global', 'all', 'everywhere', '']
         const needsLocation = isBroadQuery && broadTerms.includes(geoHint.toLowerCase())
 
+        console.log(`[RESPONSE]\ndurationMs=${Date.now() - startMs}`)
         res.json({
             museums,
             total: museums.length,
             searchScope: needsLocation ? 'location_required' : 'local',
             attribution: '© OpenStreetMap contributors',
         })
-    } catch (err) {
+    } catch (err: any) {
+        console.error(
+            `[MUSEUM SEARCH ERROR]\n  query=${req.query['q'] ?? 'unknown'}\n  provider=Overpass/Nominatim\n  status=${err?.statusCode || err?.status || 500}\n  code=${err?.code || err?.message}\n  message=${err?.message}`
+        )
         next(err)
     }
 }

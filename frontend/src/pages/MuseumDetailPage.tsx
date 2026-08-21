@@ -8,7 +8,7 @@ import { useRef } from 'react'
 import {
     MapPin, Star, Globe, Clock,
     ArrowLeft, Compass, CalendarDays, Phone,
-    ExternalLink, ArrowRight,
+    ExternalLink, ArrowRight, Check
 } from 'lucide-react'
 import { museumService } from '@/services/museumService'
 import { pageTransition, staggerContainer, staggerItem, fadeUp } from '@/animations/variants'
@@ -118,7 +118,7 @@ export default function MuseumDetailPage() {
         return <DetailError message={msg} onBack={() => navigate(-1)} />
     }
 
-    const primaryPhoto = museum.photos?.[0]
+    const primaryPhoto = museum.heroImage || museum.photos?.[0]
     const distanceLabel = museum.distanceKm
         ? `${museum.distanceKm < 1 ? (museum.distanceKm * 1000).toFixed(0) + 'm' : museum.distanceKm.toFixed(1) + ' km'} away`
         : null
@@ -238,19 +238,43 @@ export default function MuseumDetailPage() {
                     </motion.div>
 
                     {/* Description */}
-                    {museum.description && (
+                    {(museum.shortDescription || museum.description) && (
                         <motion.div variants={staggerItem} className="card rounded-2xl p-6">
                             <h2 className="font-medium text-charcoal mb-3">{t('museum.about')}</h2>
-                            <p className="text-museum-muted leading-relaxed text-sm">{museum.description}</p>
+                            <p className="text-museum-muted leading-relaxed text-sm">
+                                {museum.shortDescription || museum.description}
+                            </p>
+                            {museum.wikipedia && (
+                                <p className="text-xs text-stone mt-4 border-t border-museum-border pt-4">
+                                    Source: <a href={museum.wikipedia.url} target="_blank" rel="noopener noreferrer" className="hover:underline hover:text-gold-dark text-charcoal-600">Wikipedia</a>
+                                </p>
+                            )}
                         </motion.div>
                     )}
 
-                    {/* AI highlights */}
-                    {museum.aiProfile?.highlights && museum.aiProfile.highlights.length > 0 && (
+                    {/* Image Gallery */}
+                    {museum.images && museum.images.length > 0 && (
+                        <motion.div variants={staggerItem} className="card rounded-2xl p-6 overflow-hidden">
+                            <h2 className="font-medium text-charcoal mb-4">Gallery</h2>
+                            <div className="flex gap-3 overflow-x-auto pb-4 snap-x no-scrollbar">
+                                {museum.images.map((img, i) => (
+                                    <div key={i} className="flex-shrink-0 w-48 sm:w-64 aspect-[4/3] rounded-xl overflow-hidden snap-start relative group">
+                                        <img src={img.thumbnailUrl || img.url} alt={img.title} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" loading="lazy" />
+                                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-3">
+                                            <p className="text-white text-[10px] truncate w-full" title={img.title}>{img.title}</p>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </motion.div>
+                    )}
+
+                    {/* Highlights */}
+                    {(museum.highlights || museum.aiProfile?.highlights) && (museum.highlights || museum.aiProfile?.highlights || []).length > 0 && (
                         <motion.div variants={staggerItem} className="card rounded-2xl p-6">
                             <h2 className="font-medium text-charcoal mb-4">{t('museum.highlights')}</h2>
                             <ul className="space-y-2">
-                                {museum.aiProfile.highlights.map((h, i) => (
+                                {(museum.highlights || museum.aiProfile?.highlights || []).map((h, i) => (
                                     <li key={i} className="flex items-start gap-2 text-sm text-museum-muted">
                                         <span className="w-1.5 h-1.5 rounded-full bg-gold mt-1.5 flex-shrink-0" />
                                         {h}
@@ -260,13 +284,119 @@ export default function MuseumDetailPage() {
                         </motion.div>
                     )}
 
-                    {/* Opening hours */}
-                    {museum.openingHours?.weekdayText && (
-                        <motion.div variants={staggerItem}>
-                            <OpeningHours
-                                weekdayText={museum.openingHours.weekdayText}
-                                isOpen={museum.openingHours.isOpen}
-                            />
+                    {/* 5. What can I see? (Galleries) */}
+                    {museum.galleries && museum.galleries.length > 0 && (
+                        <motion.div variants={staggerItem} className="space-y-4">
+                            <h2 className="font-medium text-charcoal flex items-center gap-2">
+                                <Compass size={18} className="text-gold" />
+                                What can I see?
+                            </h2>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                                {museum.galleries.map((gallery, i) => (
+                                    <div key={i} className="card rounded-xl p-4 flex items-center justify-center text-center bg-white shadow-xs border border-museum-border/50 hover:border-gold/30 transition-colors h-full">
+                                        <span className="text-sm font-medium text-charcoal">{gallery}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </motion.div>
+                    )}
+
+                    {/* 6. Current Events */}
+                    {museum.events && museum.events.length > 0 && (
+                        <motion.div variants={staggerItem} className="space-y-4">
+                            <h2 className="font-medium text-charcoal flex items-center gap-2">
+                                <CalendarDays size={18} className="text-gold" />
+                                Currently On
+                            </h2>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                {museum.events.map((event, i) => (
+                                    <div key={i} className="card rounded-2xl p-5 border-l-4 border-l-gold h-full">
+                                        <h3 className="font-medium text-charcoal mb-1">{event.title}</h3>
+                                        <p className="text-xs text-gold-dark font-medium mb-3">{event.dateRange}</p>
+                                        <p className="text-sm text-museum-muted line-clamp-3">{event.description}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        </motion.div>
+                    )}
+
+                    {/* 7. Visitor Information */}
+                    {museum.visitorInfo && (
+                        <motion.div variants={staggerItem} className="card rounded-2xl p-6">
+                            <h2 className="font-medium text-charcoal mb-5">Plan Your Visit</h2>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                                {museum.visitorInfo.openingHours && museum.visitorInfo.openingHours.length > 0 && (
+                                    <div>
+                                        <h4 className="text-xs font-semibold text-charcoal uppercase tracking-wider mb-2 flex items-center gap-1.5"><Clock size={13} className="text-gold"/> Opening Hours</h4>
+                                        <ul className="space-y-1.5">
+                                            {museum.visitorInfo.openingHours.map((h, i) => (
+                                                <li key={i} className="text-sm text-museum-muted">{h}</li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                )}
+                                {museum.visitorInfo.photographyRules && (
+                                    <div>
+                                        <h4 className="text-xs font-semibold text-charcoal uppercase tracking-wider mb-2">Photography</h4>
+                                        <p className="text-sm text-museum-muted">{museum.visitorInfo.photographyRules}</p>
+                                    </div>
+                                )}
+                                {museum.visitorInfo.accessibility && museum.visitorInfo.accessibility.length > 0 && (
+                                    <div>
+                                        <h4 className="text-xs font-semibold text-charcoal uppercase tracking-wider mb-2">Accessibility</h4>
+                                        <ul className="space-y-1">
+                                            {museum.visitorInfo.accessibility.map((a, i) => (
+                                                <li key={i} className="text-sm text-museum-muted">{a}</li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                )}
+                            </div>
+                        </motion.div>
+                    )}
+
+                    {/* 8. Tickets */}
+                    {museum.ticketInfo && (
+                        <motion.div variants={staggerItem} className="card rounded-2xl p-6 bg-ivory border border-gold/20">
+                            <h2 className="font-medium text-charcoal mb-5 flex items-center justify-between">
+                                <span className="flex items-center gap-2">🎟️ Tickets</span>
+                                {museum.ticketInfo.partner ? (
+                                    <span className="text-xs font-medium bg-gold/10 text-gold-dark px-2.5 py-1 rounded-full flex items-center gap-1">
+                                        MUSE PARTNER <Check size={12} />
+                                    </span>
+                                ) : (
+                                    <span className="text-xs font-medium bg-stone/10 text-stone px-2.5 py-1 rounded-full">
+                                        Official Booking
+                                    </span>
+                                )}
+                            </h2>
+                            
+                            {museum.ticketInfo.ticketTypes && museum.ticketInfo.ticketTypes.length > 0 && (
+                                <div className="space-y-2 mb-6 max-w-sm">
+                                    {museum.ticketInfo.ticketTypes.map((type, i) => (
+                                        <div key={i} className="flex items-center justify-between py-2 border-b border-museum-border/50 last:border-0">
+                                            <span className="text-sm text-charcoal-700">{type.name}</span>
+                                            <span className="text-sm font-semibold text-charcoal">{type.price === 0 ? 'Free' : `${museum.ticketInfo?.currency === 'INR' ? '₹' : ''}${type.price}`}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                            
+                            <div className="max-w-sm">
+                                {museum.ticketInfo.partner ? (
+                                    <button onClick={() => navigate(`/plan?destination=${encodeURIComponent(museum.location.city || museum.name)}`)} className="btn-gold w-full text-center py-2.5">
+                                        Book Tickets on MUSE
+                                    </button>
+                                ) : museum.officialSource?.bookingUrl ? (
+                                    <a href={museum.officialSource.bookingUrl} target="_blank" rel="noopener noreferrer" className="btn-secondary w-full text-center py-2.5 block">
+                                        Visit Official Booking Site
+                                    </a>
+                                ) : null}
+                            </div>
+                            <p className="text-[10px] text-stone mt-3">
+                                {museum.ticketInfo.partner ? 'Tickets are available directly through MUSE.' : 'Tickets are sold by the museum.'}
+                                {museum.officialSource?.lastVerifiedAt && ` Last verified: ${new Date(museum.officialSource.lastVerifiedAt).toLocaleDateString()}`}
+                            </p>
                         </motion.div>
                     )}
 
@@ -317,19 +447,34 @@ export default function MuseumDetailPage() {
                         </a>
                     </motion.div>
 
-                    {/* Ask MUSE about this museum */}
-                    <motion.div variants={fadeUp} className="bg-charcoal-950 rounded-2xl p-6 flex items-center justify-between gap-4">
-                        <div>
-                            <p className="text-ivory font-medium text-sm mb-1">Want to know more?</p>
-                            <p className="text-white/50 text-xs">Explore highlights, exhibits, and book tickets with MUSE</p>
+                    {/* 9. Ask MUSE Contextual Actions */}
+                    <motion.div variants={fadeUp} className="bg-charcoal-950 rounded-2xl p-6">
+                        <div className="flex items-start gap-4 mb-5">
+                            <div className="w-10 h-10 rounded-full bg-gold flex items-center justify-center flex-shrink-0">
+                                <span className="font-serif text-charcoal font-semibold text-lg">M</span>
+                            </div>
+                            <div>
+                                <h3 className="text-ivory font-medium mb-1">Have questions? Ask MUSE.</h3>
+                                <p className="text-white/50 text-sm">Your AI guide to {museum.name}.</p>
+                            </div>
                         </div>
-                        <button
-                            onClick={() => navigate(`/chat?museumId=${encodeURIComponent(museum.id)}`)}
-                            className="btn-gold flex-shrink-0 flex items-center gap-1.5"
-                        >
-                            Explore with MUSE
-                            <ArrowRight size={14} />
-                        </button>
+                        <div className="flex flex-wrap gap-2">
+                            {[
+                                "What's special about this museum?",
+                                "What should I see first?",
+                                "Plan a 2-hour visit",
+                                "Is it family friendly?",
+                                "Check tickets"
+                            ].map((q, i) => (
+                                <button
+                                    key={i}
+                                    onClick={() => navigate(`/chat?museumId=${encodeURIComponent(museum.id)}&q=${encodeURIComponent(q)}`)}
+                                    className="text-xs font-medium bg-white/10 text-white/90 hover:bg-white/20 hover:text-white border border-white/5 px-3 py-2 rounded-full transition-colors text-left"
+                                >
+                                    {q}
+                                </button>
+                            ))}
+                        </div>
                     </motion.div>
 
                     {/* Photo gallery if multiple photos */}
@@ -352,6 +497,17 @@ export default function MuseumDetailPage() {
                         </motion.div>
                     )}
                 </motion.div>
+
+                {/* 11. Source Transparency */}
+                <div className="pt-8 border-t border-museum-border mt-12 mb-8">
+                    <h4 className="text-xs font-semibold text-charcoal uppercase tracking-wider mb-3">Information Sources</h4>
+                    <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-stone">
+                        {museum.officialSource?.website && <li><a href={museum.officialSource.website} target="_blank" rel="noopener noreferrer" className="hover:underline">Official museum website</a></li>}
+                        {museum.wikipedia && <li><a href={museum.wikipedia.url} target="_blank" rel="noopener noreferrer" className="hover:underline">Wikipedia</a></li>}
+                        {museum.images && museum.images.length > 0 && <li>Wikimedia Commons</li>}
+                        <li>© OpenStreetMap contributors</li>
+                    </ul>
+                </div>
             </div>
         </motion.div>
     )

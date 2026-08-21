@@ -14,6 +14,24 @@ function optional(key: string, fallback: string): string {
     return process.env[key] ?? fallback
 }
 
+function loadGeminiKeys(): string[] {
+    const keys = new Set<string>()
+    // Prefer explicitly numbered keys first
+    for (let i = 1; i <= 10; i++) {
+        const val = process.env[`GEMINI_API_KEY_${i}`]
+        if (val && !val.startsWith('your-') && val !== 'placeholder') {
+            keys.add(val.trim())
+        }
+    }
+    // Fallback or additional key
+    const legacyKey = process.env['GOOGLE_GEMINI_API_KEY'] || process.env['GEMINI_API_KEY']
+    if (legacyKey && !legacyKey.startsWith('your-') && legacyKey !== 'placeholder') {
+        keys.add(legacyKey.trim())
+    }
+    
+    return Array.from(keys)
+}
+
 export const env = {
     port: parseInt(optional('PORT', '3000'), 10),
     nodeEnv: optional('NODE_ENV', 'development'),
@@ -25,7 +43,12 @@ export const env = {
     // Google APIs — ONLY used for Routes API now.
     // Google Places and Geocoding have been replaced by OSM/Nominatim.
     googleMapsApiKey: required('GOOGLE_MAPS_API_KEY'),
-    googleGeminiApiKey: required('GOOGLE_GEMINI_API_KEY'),
+    
+    // Gemini API Key Pool (Replaces single key)
+    geminiKeys: loadGeminiKeys(),
+    geminiModel: optional('GEMINI_MODEL', 'gemini-3.5-flash'),
+    // Keep for backward compatibility where needed, but mostly use geminiKeys
+    googleGeminiApiKey: process.env['GOOGLE_GEMINI_API_KEY'] || process.env['GEMINI_API_KEY'] || '',
 
     // OSM / Overpass — no API key required
     overpassApiUrl: optional('OVERPASS_API_URL', 'https://overpass-api.de/api/interpreter'),

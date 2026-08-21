@@ -15,6 +15,7 @@ import { ApiError } from '../middleware/errorHandler'
 import { overpassMuseumProvider } from '../providers/overpassMuseumProvider'
 import { getRuntimeDateContext } from '../utils/dateResolver'
 import type { Museum } from '../utils/normalizeMuseum'
+import { SUPPORTED_LANGUAGE_CODES } from '../utils/languages'
 import supabase from '../config/supabase'
 
 // ─── Request validation schemas ──────────────────────────
@@ -41,7 +42,7 @@ const locationSchema = z.union([
 
 const sendMessageSchema = z.object({
     message: z.string().min(1).max(2000),
-    language: z.enum(['en', 'hi', 'mr', 'fr']).optional().default('en'),
+    language: z.enum(SUPPORTED_LANGUAGE_CODES).optional().default('en'),
     sessionId: z.string().uuid().optional(),
     activeMuseumId: z.string().optional(),
     location: locationSchema.optional(),
@@ -67,6 +68,8 @@ function generateTitle(message: string, activeMuseumName?: string): string {
 // ─── Controllers ─────────────────────────────────────────
 
 export async function sendMessage(req: Request, res: Response, next: NextFunction) {
+    const reqId = `req_${Math.random().toString(36).substring(2, 7)}`
+    const t0 = Date.now()
     try {
         const {
             message,
@@ -77,6 +80,9 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
             destinationLocation,
             tripContext,
         } = sendMessageSchema.parse(req.body)
+
+        console.log(`[CHAT ${reqId}] Request start: len=${message.length} lang=${language} hasActiveMuseum=${Boolean(activeMuseumId)}`)
+        console.log(`[CHAT START] reqId=${reqId} sessionId=${existingSessionId ?? 'new'} lang=${language} museum=${activeMuseumId ?? 'none'}`)
 
         // Identity comes from optionalAuth middleware — never trust frontend
         const userId = req.user?.id
@@ -99,15 +105,37 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
             sessionId = currentSession.id
         }
 
-        // ── Resolve Active Museum Context ──────────────────
+        // ── Resolve Active Museum Context (Bounded timeout: 3.5s max) ──
         // Priority: (1) frontend-provided activeMuseumId, (2) session's persisted museum
         let activeMuseum: Museum | null = null
         const targetMuseumId = activeMuseumId || currentSession?.active_museum_id
+
+        console.log(`[CHAT ${reqId}] Session ready +${Date.now() - t0}ms`)
+        console.log(`[CHAT SESSION] reqId=${reqId} sessionId=${sessionId ?? 'unknown'} userIdPresent=${Boolean(userId)} activeMuseumId=${targetMuseumId ?? 'none'}`)
+
+        const tResolveStart = Date.now()
         if (targetMuseumId) {
-            try {
-                activeMuseum = await overpassMuseumProvider.getDetails(targetMuseumId)
-            } catch (err) {
-                console.warn('[MUSE Chat] Failed to load active museum:', targetMuseumId, (err as Error).message)
+            // Priority 1: Synchronous memory cache
+            if (overpassMuseumProvider.getCachedDetail) {
+                activeMuseum = overpassMuseumProvider.getCachedDetail(targetMuseumId) || null
+            }
+
+            // Priority 2: Fast lookup (skips full enrichment) bounded to 3000ms
+            if (!activeMuseum) {
+                try {
+                    activeMuseum = await Promise.race([
+                        overpassMuseumProvider.getDetails(targetMuseumId, true), // true = skipEnrichment
+                        new Promise<null>((_, reject) =>
+                            setTimeout(() => reject(new Error('Active museum resolution timed out')), 3000)
+                        )
+                    ])
+                } catch (err) {
+                    console.warn(`[CHAT ${reqId}] Active museum resolution skipped (+${Date.now() - tResolveStart}ms):`, (err as Error).message)
+                }
+            }
+            
+            if (activeMuseum) {
+                console.log(`[CHAT ${reqId}] Active museum resolved: "${activeMuseum.name}" +${Date.now() - tResolveStart}ms`)
             }
         }
 
@@ -124,6 +152,9 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
         // ── Persist user message ───────────────────────────
         const userMsg = await addUserMessage(sessionId, message, language)
 
+        console.log(`[CHAT ${reqId}] History & user msg persisted (${messages.length} msgs) +${Date.now() - t0}ms`)
+        console.log(`[CHAT USER MESSAGE SAVED] reqId=${reqId} sessionId=${sessionId} messageLength=${message.length}`)
+
         // ── Auto-generate session title from first message ──
         if (messages.length === 0) {
             const title = generateTitle(message, activeMuseum?.name)
@@ -134,6 +165,8 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
         const runtimeDateContext = getRuntimeDateContext()
 
         // ── Run AI agent ───────────────────────────────────
+        console.log(`[CHAT ${reqId}] AI agent running +${Date.now() - t0}ms`)
+        console.log(`[GEMINI START] reqId=${reqId} sessionId=${sessionId} messageLength=${message.length}`)
         let agentOutput
         try {
             agentOutput = await runMuseAgent({
@@ -149,8 +182,13 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
                     runtimeDateContext,
                 },
             })
+            console.log(`[CHAT ${reqId}] AI agent completed +${Date.now() - t0}ms`)
+            console.log(`[GEMINI SUCCESS] reqId=${reqId} sessionId=${sessionId} durationMs=${Date.now() - t0}`)
         } catch (err) {
             // AI failure — user message is already saved; save a graceful error response
+            const error = err as Error & { status?: number; code?: string }
+            console.warn(`[CHAT ERROR] stage=ai_agent errorName=${error?.name ?? 'Error'} errorMessage=${error?.message ?? 'unknown'} status=${error?.status ?? 'unknown'} code=${error?.code ?? 'unknown'} durationMs=${Date.now() - t0}`)
+            console.warn(`[CHAT ${reqId}] AI agent fallback triggered (+${Date.now() - t0}ms):`, (err as Error).message)
             const errorMsg = 'I encountered an issue processing your request. Please try again.'
             const errJson = JSON.stringify({ message: errorMsg, language, intent: 'error' })
             const assistantErrMsg = await addAssistantMessage(sessionId, errorMsg, language, errJson)
@@ -170,6 +208,9 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
             JSON.stringify(agentOutput)
         )
 
+        console.log(`[CHAT ${reqId}] Assistant response saved +${Date.now() - t0}ms`)
+        console.log(`[ASSISTANT MESSAGE SAVED] reqId=${reqId} sessionId=${sessionId} messageLength=${agentOutput.message.length}`)
+
         // ── Build structured AI response ───────────────────
         const aiResponse = {
             message: agentOutput.message,
@@ -187,6 +228,9 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
                 status: tc.status,
             })),
         }
+
+        console.log(`[CHAT ${reqId}] Request complete +${Date.now() - t0}ms`)
+        console.log(`[CHAT COMPLETE] reqId=${reqId} sessionId=${sessionId} durationMs=${Date.now() - t0}`)
 
         res.json({
             session: {
@@ -208,6 +252,9 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
             assistantMessageId: assistantMsg.id,
         })
     } catch (err) {
+        const error = err as Error & { status?: number; code?: string }
+        console.error(`[CHAT ERROR] stage=request_total errorName=${error?.name ?? 'Error'} errorMessage=${error?.message ?? 'unknown'} status=${error?.status ?? 'unknown'} code=${error?.code ?? 'unknown'} durationMs=${Date.now() - t0}`)
+        console.error(`[CHAT ${reqId}] Request failed with exception (+${Date.now() - t0}ms):`, err)
         next(err)
     }
 }
@@ -229,7 +276,7 @@ function buildSuggestedActions(output: { museums?: unknown[]; itinerary?: unknow
 export async function createChatSession(req: Request, res: Response, next: NextFunction) {
     try {
         const { language } = z.object({
-            language: z.enum(['en', 'hi', 'mr', 'fr']).default('en'),
+            language: z.enum(SUPPORTED_LANGUAGE_CODES).default('en'),
         }).parse(req.body)
 
         const userId = req.user?.id

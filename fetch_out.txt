@@ -1,0 +1,1 @@
+503 {"error":{"code":"OPENSTREETMAP_PROVIDER_UNAVAILABLE","message":"Museum data service is temporarily unavailable. Please try again shortly."}}

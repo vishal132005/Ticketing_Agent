@@ -7,14 +7,8 @@ import { useGSAP } from '@gsap/react'
 import { gsap, ScrollTrigger } from '@/animations/gsap'
 import { useAuth } from '@/contexts/AuthContext'
 import { drawer, staggerItem } from '@/animations/variants'
+import { SUPPORTED_LANGUAGES, type LanguageDef } from '@/lib/languages'
 import type { AppLanguage } from '@/types'
-
-const LANGUAGES: { code: AppLanguage; label: string; native: string }[] = [
-    { code: 'en', label: 'English', native: 'English' },
-    { code: 'hi', label: 'Hindi', native: 'हिन्दी' },
-    { code: 'mr', label: 'Marathi', native: 'मराठी' },
-    { code: 'fr', label: 'French', native: 'Français' },
-]
 
 const NAV_LINKS = [
     { to: '/explore', key: 'nav.explore' },
@@ -58,7 +52,7 @@ function UserAvatar({ avatarUrl, name, size = 32 }: { avatarUrl?: string; name?:
 export default function Navbar() {
     const { t, i18n } = useTranslation()
     const location = useLocation()
-    const { user, profile, signOut, openAuthModal } = useAuth()
+    const { user, profile, signOut, openAuthModal, updateProfile } = useAuth()
 
     const navRef = useRef<HTMLElement>(null)
     const [mobileOpen, setMobileOpen] = useState(false)
@@ -101,9 +95,12 @@ export default function Navbar() {
         setLangOpen(false)
     }, [location.pathname])
 
-    const changeLanguage = (lang: AppLanguage) => {
+    const changeLanguage = async (lang: AppLanguage) => {
         i18n.changeLanguage(lang)
         localStorage.setItem('muse_language', lang)
+        if (user) {
+            await updateProfile({ preferredLanguage: lang })
+        }
         setLangOpen(false)
     }
 
@@ -113,7 +110,7 @@ export default function Navbar() {
         await signOut()
     }
 
-    const currentLang = LANGUAGES.find(l => l.code === i18n.language) || LANGUAGES[0]
+    const currentLang = SUPPORTED_LANGUAGES.find(l => l.code === i18n.language) || SUPPORTED_LANGUAGES[0]
 
     const navClasses = [
         'fixed top-0 left-0 right-0 z-50 transition-all duration-500',
@@ -172,7 +169,7 @@ export default function Navbar() {
                                     aria-haspopup="listbox"
                                 >
                                     <Globe size={15} />
-                                    <span className="font-medium">{currentLang.native}</span>
+                                    <span className="font-medium">{currentLang.nativeName}</span>
                                     <ChevronDown size={13} className={`transition-transform ${langOpen ? 'rotate-180' : ''}`} />
                                 </button>
 
@@ -187,20 +184,41 @@ export default function Navbar() {
                                             aria-label="Select language"
                                             className="absolute right-0 top-full mt-2 w-44 bg-white rounded-xl border border-museum-border shadow-modal py-1 z-60"
                                         >
-                                            {LANGUAGES.map(lang => (
+                                            <div className="px-3 py-1.5 text-xs font-semibold text-stone uppercase tracking-wider">India</div>
+                                            {SUPPORTED_LANGUAGES.filter(l => l.region === 'INDIA').map(lang => (
                                                 <button
                                                     key={lang.code}
-                                                    onClick={() => changeLanguage(lang.code)}
+                                                    onClick={() => changeLanguage(lang.code as AppLanguage)}
                                                     role="option"
                                                     aria-selected={i18n.language === lang.code}
-                                                    className={`w-full text-left px-4 py-2.5 text-sm transition-colors
+                                                    className={`w-full text-left px-4 py-2 text-sm transition-colors
                             ${i18n.language === lang.code
                                                             ? 'text-gold font-medium bg-ivory'
                                                             : 'text-charcoal hover:bg-museum-bg'
                                                         }`}
                                                 >
-                                                    <span className="font-medium">{lang.native}</span>
-                                                    <span className="text-stone ml-2 text-xs">{lang.label}</span>
+                                                    <span className="font-medium">{lang.nativeName}</span>
+                                                    <span className="text-stone ml-2 text-xs">{lang.englishName}</span>
+                                                </button>
+                                            ))}
+                                            
+                                            <div className="h-px bg-museum-border my-1 mx-3" />
+                                            
+                                            <div className="px-3 py-1.5 text-xs font-semibold text-stone uppercase tracking-wider">Global</div>
+                                            {SUPPORTED_LANGUAGES.filter(l => l.region === 'GLOBAL').map(lang => (
+                                                <button
+                                                    key={lang.code}
+                                                    onClick={() => changeLanguage(lang.code as AppLanguage)}
+                                                    role="option"
+                                                    aria-selected={i18n.language === lang.code}
+                                                    className={`w-full text-left px-4 py-2 text-sm transition-colors
+                            ${i18n.language === lang.code
+                                                            ? 'text-gold font-medium bg-ivory'
+                                                            : 'text-charcoal hover:bg-museum-bg'
+                                                        }`}
+                                                >
+                                                    <span className="font-medium">{lang.nativeName}</span>
+                                                    <span className="text-stone ml-2 text-xs">{lang.englishName}</span>
                                                 </button>
                                             ))}
                                         </motion.div>
@@ -398,17 +416,17 @@ export default function Navbar() {
                                 <div className="space-y-1">
                                     <p className="text-xs text-stone font-medium uppercase tracking-wider px-2 mb-2">Language</p>
                                     <div className="grid grid-cols-2 gap-2">
-                                        {LANGUAGES.map(lang => (
+                                        {SUPPORTED_LANGUAGES.map(lang => (
                                             <button
                                                 key={lang.code}
-                                                onClick={() => { changeLanguage(lang.code); setMobileOpen(false) }}
+                                                onClick={() => { changeLanguage(lang.code as AppLanguage); setMobileOpen(false) }}
                                                 className={`text-sm py-2 px-3 rounded-lg border text-left transition-colors
                           ${i18n.language === lang.code
-                                                        ? 'border-gold text-gold bg-ivory font-medium'
-                                                        : 'border-museum-border text-charcoal-600 hover:bg-museum-bg'
-                                                    }`}
+                                                    ? 'border-gold text-gold bg-ivory font-medium'
+                                                    : 'border-museum-border text-charcoal-600 hover:bg-museum-bg'
+                                                }`}
                                             >
-                                                {lang.native}
+                                                {lang.nativeName}
                                             </button>
                                         ))}
                                     </div>
