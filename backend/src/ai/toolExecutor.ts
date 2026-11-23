@@ -3,7 +3,7 @@
  * Each tool maps to a real API call — no fabrication
  * Provider: Google Places → Overpass OSM | Google Geocoding → Nominatim
  */
-import { overpassMuseumProvider } from '../providers/overpassMuseumProvider'
+import { museumDiscoveryService } from '../services/museumDiscoveryService'
 import { geocodeAddress } from '../providers/nominatimGeocodingProvider'
 import { calculateRoute } from '../providers/googleRoutesProvider'
 import { mergeWithEnrichment, type Museum } from '../utils/normalizeMuseum'
@@ -31,19 +31,19 @@ export async function executeTool(toolName: string, args: Record<string, any>, c
     switch (toolName) {
         case 'find_nearby_museums': {
             const { lat, lng, radius = 5000, limit = 10 } = args
-            const museums = await overpassMuseumProvider.searchNearby(lat, lng, radius, limit)
-            return { museums, count: museums.length }
+            const result = await museumDiscoveryService.getNearbyMuseums(lat, lng, radius, limit)
+            return { museums: result.museums, count: result.museums.length }
         }
 
         case 'search_museums': {
             const { query, lat, lng, limit = 10 } = args
-            const museums = await overpassMuseumProvider.searchText(query, lat, lng, limit)
-            return { museums, count: museums.length }
+            const result = await museumDiscoveryService.searchMuseums(query, lat, lng, limit)
+            return { museums: result.museums, count: result.museums.length }
         }
 
         case 'get_museum_details': {
             const { placeId } = args
-            const museum = await overpassMuseumProvider.getDetails(placeId)
+            const museum = await museumDiscoveryService.getMuseumDetails(placeId)
             return museum
         }
 

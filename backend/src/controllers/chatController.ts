@@ -12,7 +12,7 @@ import {
     updateSessionMuseum,
 } from '../services/chatSessionService'
 import { ApiError } from '../middleware/errorHandler'
-import { overpassMuseumProvider } from '../providers/overpassMuseumProvider'
+import { museumDiscoveryService } from '../services/museumDiscoveryService'
 import { getRuntimeDateContext } from '../utils/dateResolver'
 import type { Museum } from '../utils/normalizeMuseum'
 import { SUPPORTED_LANGUAGE_CODES } from '../utils/languages'
@@ -115,16 +115,14 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
 
         const tResolveStart = Date.now()
         if (targetMuseumId) {
-            // Priority 1: Synchronous memory cache
-            if (overpassMuseumProvider.getCachedDetail) {
-                activeMuseum = overpassMuseumProvider.getCachedDetail(targetMuseumId) || null
-            }
+            // Priority 1: Synchronous memory cache across providers
+            activeMuseum = museumDiscoveryService.getCachedDetail(targetMuseumId) || null
 
             // Priority 2: Fast lookup (skips full enrichment) bounded to 3000ms
             if (!activeMuseum) {
                 try {
                     activeMuseum = await Promise.race([
-                        overpassMuseumProvider.getDetails(targetMuseumId, true), // true = skipEnrichment
+                        museumDiscoveryService.getMuseumDetails(targetMuseumId, true), // true = skipEnrichment
                         new Promise<null>((_, reject) =>
                             setTimeout(() => reject(new Error('Active museum resolution timed out')), 3000)
                         )

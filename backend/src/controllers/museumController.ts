@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import { z } from 'zod'
-import { overpassMuseumProvider } from '../providers/overpassMuseumProvider'
+import { museumDiscoveryService } from '../services/museumDiscoveryService'
 import { ApiError } from '../middleware/errorHandler'
 
 // ─── Schemas (unchanged — frontend contract preserved) ─────────────────────────
@@ -25,12 +25,12 @@ export async function getNearbyMuseums(req: Request, res: Response, next: NextFu
         // res.locals.query is pre-validated by validateQuery middleware
         const { lat, lng, radius, limit } = (res.locals['query'] ?? nearbyQuerySchema.parse(req.query)) as z.infer<typeof nearbyQuerySchema>
 
-        const museums = await overpassMuseumProvider.searchNearby(lat, lng, radius, limit)
+        const result = await museumDiscoveryService.getNearbyMuseums(lat, lng, radius, limit)
 
         res.json({
-            museums,
-            total: museums.length,
-            attribution: '© OpenStreetMap contributors',
+            museums: result.museums,
+            total: result.museums.length,
+            attribution: result.attribution,
         })
     } catch (err) {
         next(err)
@@ -43,24 +43,18 @@ export async function searchMuseums(req: Request, res: Response, next: NextFunct
     try {
         const { q, lat, lng, limit } = (res.locals['query'] ?? searchQuerySchema.parse(req.query)) as z.infer<typeof searchQuerySchema>
 
-        const museums = await overpassMuseumProvider.searchText(q, lat, lng, limit)
-
-        // Detect overbroad query with no geographic context
-        const isBroadQuery = museums.length === 0 && lat === undefined && lng === undefined
-        const geoHint = q.replace(/\bmuseums?\b/gi, '').replace(/\bin\b/gi, '').trim()
-        const broadTerms = ['india', 'world', 'global', 'all', 'everywhere', '']
-        const needsLocation = isBroadQuery && broadTerms.includes(geoHint.toLowerCase())
+        const result = await museumDiscoveryService.searchMuseums(q, lat, lng, limit)
 
         console.log(`[RESPONSE]\ndurationMs=${Date.now() - startMs}`)
         res.json({
-            museums,
-            total: museums.length,
-            searchScope: needsLocation ? 'location_required' : 'local',
-            attribution: '© OpenStreetMap contributors',
+            museums: result.museums,
+            total: result.total,
+            searchScope: result.searchScope,
+            attribution: result.attribution,
         })
     } catch (err: any) {
         console.error(
-            `[MUSEUM SEARCH ERROR]\n  query=${req.query['q'] ?? 'unknown'}\n  provider=Overpass/Nominatim\n  status=${err?.statusCode || err?.status || 500}\n  code=${err?.code || err?.message}\n  message=${err?.message}`
+            `[MUSEUM SEARCH ERROR]\n  query=${req.query['q'] ?? 'unknown'}\n  status=${err?.statusCode || err?.status || 500}\n  code=${err?.code || err?.message}\n  message=${err?.message}`
         )
         next(err)
     }
@@ -71,11 +65,11 @@ export async function getMuseumById(req: Request, res: Response, next: NextFunct
         const id = req.params['id'] as string
         if (!id) throw new ApiError('MISSING_ID', 'Museum ID is required', 400)
 
-        const museum = await overpassMuseumProvider.getDetails(id)
+        const museum = await museumDiscoveryService.getMuseumDetails(id)
 
         res.json({
             museum,
-            attribution: '© OpenStreetMap contributors',
+            attribution: '© Geoapify | © OpenStreetMap contributors',
         })
     } catch (err) {
         // Map named error codes to HTTP status
@@ -83,9 +77,10 @@ export async function getMuseumById(req: Request, res: Response, next: NextFunct
         if (e.message === 'MUSEUM_NOT_FOUND') {
             return next(new ApiError('MUSEUM_NOT_FOUND', 'Museum not found', 404))
         }
-        if (e.message === 'INVALID_OSM_ID' || e.message === 'INVALID_OSM_TYPE') {
+        if (e.message === 'INVALID_OSM_ID' || e.message === 'INVALID_OSM_TYPE' || e.message === 'INVALID_MUSEUM_ID') {
             return next(new ApiError('INVALID_MUSEUM_ID', 'Invalid museum ID format', 400))
         }
         next(err)
     }
 }
+

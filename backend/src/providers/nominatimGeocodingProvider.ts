@@ -57,6 +57,10 @@ interface NominatimSearchResult {
     lon: string
     address?: NominatimAddress
     name?: string
+    class?: string
+    type?: string
+    importance?: number
+    place_rank?: number
 }
 
 interface NominatimReverseResult {
@@ -82,6 +86,38 @@ interface NominatimAddress {
 
 function extractCity(addr?: NominatimAddress): string | undefined {
     return addr?.city ?? addr?.town ?? addr?.village ?? addr?.county
+}
+
+function calculateConfidence(r: NominatimSearchResult, query: string): number {
+    const rawImportance = r.importance ?? 0
+    let score = rawImportance
+
+    const type = (r.type ?? '').toLowerCase()
+    const placeClass = (r.class ?? '').toLowerCase()
+
+    // Type / Administrative weights
+    if (['city', 'metropolis', 'municipality'].includes(type)) {
+        score += 0.35
+    } else if (type === 'town') {
+        score += 0.20
+    } else if (type === 'administrative' || placeClass === 'boundary') {
+        score += 0.25
+    } else if (['state', 'country', 'county'].includes(type)) {
+        score += 0.15
+    } else if (['hamlet', 'isolated_dwelling', 'locality', 'suburb', 'building', 'highway'].includes(type)) {
+        score -= 0.15
+    }
+
+    // Name match bonus
+    const queryNorm = query.toLowerCase().trim()
+    const nameNorm = (r.name ?? r.display_name.split(',')[0] ?? '').toLowerCase().trim()
+    if (nameNorm === queryNorm) {
+        score += 0.25
+    } else if (nameNorm.startsWith(queryNorm)) {
+        score += 0.15
+    }
+
+    return score
 }
 
 function normalizeSearchResult(r: NominatimSearchResult): GeocodeResult {
@@ -122,30 +158,64 @@ function makeGeocodingError(msg: string, statusCode: number): Error & { statusCo
 
 /**
  * Forward geocoding — text query → coordinates.
- * Exported so Overpass provider can use it for text searches without coordinates.
+ * Includes confidence scoring to reject obscure hamlets for partial/short queries.
  */
 export async function nominatimGeocode(query: string): Promise<GeocodeResult[]> {
-    const cacheKey = `geocode:${query.toLowerCase().trim()}`
+    const cleanQuery = query.trim()
+    const cacheKey = `geocode:${cleanQuery.toLowerCase()}`
     const cached = geocodeCache.get(cacheKey)
     if (cached) {
         console.log('[MUSE Nominatim] Cache HIT (geocode):', cacheKey)
         return cached
     }
 
-    console.log('[MUSE Nominatim] Geocoding:', query)
+    console.log('[MUSE Nominatim] Geocoding:', cleanQuery)
     try {
         const res = await nominatimAxios.get<NominatimSearchResult[]>('/search', {
             params: {
-                q: query,
+                q: cleanQuery,
                 format: 'jsonv2',
                 addressdetails: 1,
-                limit: 5,
+                extratags: 1,
+                limit: 10,
             },
         })
 
-        const results = (res.data ?? []).map(normalizeSearchResult)
-        geocodeCache.set(cacheKey, results)
-        return results
+        const rawResults = res.data ?? []
+        if (rawResults.length === 0) {
+            geocodeCache.set(cacheKey, [])
+            return []
+        }
+
+        // Rank candidates by composite confidence score
+        const scoredResults = rawResults.map(r => ({
+            raw: r,
+            confidence: calculateConfidence(r, cleanQuery),
+        })).sort((a, b) => b.confidence - a.confidence)
+
+        const topCandidate = scoredResults[0]
+        const queryLen = cleanQuery.replace(/\bmuseums?\b/gi, '').trim().length
+
+        // For short queries (<= 3 chars, e.g. "Mum", "Nag", "Del"), enforce confidence threshold
+        // to prevent obscure low-importance hamlets from hijacking searches
+        if (queryLen <= 3) {
+            const rawImportance = topCandidate?.raw.importance ?? 0
+            const type = (topCandidate?.raw.type ?? '').toLowerCase()
+            const isCityOrAdmin = ['city', 'town', 'metropolis', 'administrative', 'state', 'country'].includes(type)
+
+            if (!isCityOrAdmin && (topCandidate?.confidence < 0.45 || rawImportance < 0.35)) {
+                console.warn(`[MUSE Nominatim] Rejected ambiguous short query "${cleanQuery}": top match "${topCandidate?.raw.display_name}" (type=${type}, importance=${rawImportance}, confidence=${topCandidate?.confidence.toFixed(2)})`)
+                geocodeCache.set(cacheKey, [])
+                return []
+            }
+        }
+
+        const filtered = scoredResults
+            .filter(item => item.confidence > 0.1)
+            .map(item => normalizeSearchResult(item.raw))
+
+        geocodeCache.set(cacheKey, filtered)
+        return filtered
     } catch (err) {
         const axErr = err as AxiosError
         console.error('[MUSE Nominatim] Geocode failed:', axErr.message)

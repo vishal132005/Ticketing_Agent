@@ -3,7 +3,7 @@
  * Uses real museum data from OpenStreetMap/Overpass to build day-by-day itineraries
  */
 import { v4 as uuidv4 } from 'uuid'
-import { overpassMuseumProvider } from '../providers/overpassMuseumProvider'
+import { museumDiscoveryService } from './museumDiscoveryService'
 import { mergeWithEnrichment } from '../utils/normalizeMuseum'
 import { getMuseumEnrichment } from './museumEnrichmentService'
 import { calculateRoute } from '../providers/googleRoutesProvider'
@@ -67,12 +67,13 @@ export async function generateItinerary(input: ItineraryInput): Promise<Generate
         durationDays = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1)
     }
 
-    // Fetch real museums via Overpass OSM
+    // Fetch real museums via primary Geoapify with Overpass fallback
     const museumsPerDay = 2
     const totalNeeded = Math.min(durationDays * museumsPerDay + 5, 20)
-    const museums = await overpassMuseumProvider.searchNearby(
+    const discoveryResult = await museumDiscoveryService.getNearbyMuseums(
         destinationLat, destinationLng, 15000, totalNeeded
     )
+    const museums = discoveryResult.museums
 
     if (museums.length === 0) {
         throw new Error(`No museums found near ${destination}`)

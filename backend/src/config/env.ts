@@ -50,6 +50,9 @@ export const env = {
     // Keep for backward compatibility where needed, but mostly use geminiKeys
     googleGeminiApiKey: process.env['GOOGLE_GEMINI_API_KEY'] || process.env['GEMINI_API_KEY'] || '',
 
+    // Geoapify Places API — Primary Museum Discovery (Optional key, falls back to Overpass if missing)
+    geoapifyApiKey: optional('GEOAPIFY_API_KEY', '').trim().replace(/^your-.*$/, ''),
+
     // OSM / Overpass — no API key required
     overpassApiUrl: optional('OVERPASS_API_URL', 'https://overpass-api.de/api/interpreter'),
     nominatimBaseUrl: optional('NOMINATIM_BASE_URL', 'https://nominatim.openstreetmap.org'),
